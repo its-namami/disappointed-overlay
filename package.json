@@ -11,7 +11,7 @@
     "dist": "electron-builder --win"
   },
   "dependencies": {
-    "koffi": "^2.9.0",
+    "koffi": "^3.5.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {
