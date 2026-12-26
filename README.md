@@ -31,7 +31,11 @@ On Linux with niri:
 
 Other Linux desktops don't work. To find the ID of an app you want to add, run `niri msg pick-window` and click its window.
 
-The extension works in Chrome, Edge and other Chromium browsers. Without it, the app can only check apps, not websites. After an update, reload the extension on your browser's extensions page. The app tells you when that's needed.
+The extension works in Chrome, Edge and other Chromium browsers, and in Firefox and browsers based on it, such as Zen. You can use several browsers at once: install it in each of them, and only the one in front counts.
+
+Firefox only accepts files signed by Mozilla. If it calls the file corrupt, that version isn't signed yet. Zen also takes unsigned files after you set `xpinstall.signatures.required` to `false` in `about:config`.
+
+ Without it, the app can only check apps, not websites. After an update, reload the extension on your browser's extensions page. The app tells you when that's needed.
 
 ## What you can set
 

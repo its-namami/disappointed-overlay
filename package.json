@@ -29,6 +29,10 @@
       {
         "from": "extension",
         "to": "extension"
+      },
+      {
+        "from": "firefox",
+        "to": "firefox"
       }
     ],
     "files": [

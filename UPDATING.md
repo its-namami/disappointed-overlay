@@ -29,4 +29,9 @@ If a test fails, nothing is published.
 
 ## If you change the extension
 
+**Firefox:** run [Actions > Firefox](https://github.com/its-namami/disappointed-overlay/actions/workflows/firefox.yml) before the release. Mozilla then signs the extension, and the file in `firefox/` is replaced. It needs a free Mozilla account, once:
+
+1. Create the keys at [addons.mozilla.org](https://addons.mozilla.org/developers/addon/api/key/).
+2. Save them under [Settings > Secrets](https://github.com/its-namami/disappointed-overlay/settings/secrets/actions) as `AMO_KEY` (JWT issuer) and `AMO_SECRET` (JWT secret).
+
 Also raise the version in `extension/manifest.json`. The app then tells people to reload the extension in their browser.

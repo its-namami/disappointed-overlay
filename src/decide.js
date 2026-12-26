@@ -8,7 +8,12 @@ const BROWSERS = [
   'helium', 'google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser', 'vivaldi-stable', 'opera',
   'com.google.chrome', 'org.chromium.chromium', 'com.microsoft.edge', 'com.brave.browser', 'com.vivaldi.vivaldi', 'com.opera.opera',
   // Mac: bundle IDs, Brave and Vivaldi are the same as on Flatpak
-  'net.imput.helium', 'com.microsoft.edgemac', 'com.operasoftware.opera', 'com.operasoftware.operadeveloper', 'com.operasoftware.operagx'
+  'net.imput.helium', 'com.microsoft.edgemac', 'com.operasoftware.opera', 'com.operasoftware.operadeveloper', 'com.operasoftware.operagx',
+  // Firefox and browsers based on it, on all systems
+  'firefox.exe', 'zen.exe', 'librewolf.exe', 'waterfox.exe', 'floorp.exe',
+  'firefox', 'firefox-developer-edition', 'firefox-nightly', 'zen', 'zen-browser', 'librewolf', 'waterfox', 'floorp',
+  'org.mozilla.firefox', 'org.mozilla.firefoxdeveloperedition', 'org.mozilla.nightly', 'app.zen_browser.zen', 'app.zen-browser.zen',
+  'io.gitlab.librewolf-community', 'org.mozilla.librewolf', 'net.waterfox.waterfox', 'one.ablaze.floorp', 'org.mozilla.floorp'
 ];
 const STALE_MS = 10 * 60 * 1000;
 

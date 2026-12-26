@@ -62,6 +62,13 @@ test('linux app ids work like process names', () => {
   assert.equal(decide({ process: 'org.chromium.Chromium' }, report, s).reason, 'badSite');
 });
 
+test('firefox counts as a browser', () => {
+  const report = { url: 'https://reddit.com', channel: '', time: Date.now() };
+  for (const fg of [{ process: 'firefox.exe' }, { process: 'org.mozilla.firefox' }, { process: 'Zen', id: 'app.zen-browser.zen' }]) {
+    assert.equal(decide(fg, report, DEFAULTS).reason, 'badSite');
+  }
+});
+
 test('mac apps match by name or bundle id', () => {
   const s = { ...DEFAULTS, badApps: ['Discord'] };
   const discord = { process: 'Discord', id: 'com.hnc.Discord' };

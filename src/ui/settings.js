@@ -104,8 +104,6 @@ function startOnboarding() {
   $('[data-step=language] [data-next]').onclick = showExclusions;
   $('[data-step=exclusions] [data-next]').onclick = () => showStep('install');
   $('#ob-none').onclick = async () => { await save({ exclusions: [] }); showStep('install'); };
-  api.extensionPath().then((p) => ($('#ob-extpath').textContent = p));
-  $('#ob-openext').onclick = () => api.openExtensionFolder();
   $('#ob-installed').onclick = waitForExtension;
   $('#ob-retry').onclick = waitForExtension;
   $('#ob-skip').onclick = finishOnboarding;
@@ -238,8 +236,18 @@ function startSettings() {
   setInterval(refreshStatus, 2000);
 }
 
+async function fillInstallSteps() {
+  const paths = await api.extensionPaths();
+  for (const box of document.querySelectorAll('.install-steps')) {
+    box.append($('#install-steps').content.cloneNode(true));
+    box.querySelectorAll('[data-path]').forEach((el) => (el.textContent = paths[el.dataset.path]));
+    box.querySelectorAll('[data-open]').forEach((el) => (el.onclick = () => api[el.dataset.open]()));
+  }
+}
+
 (async () => {
   S = await api.getSettings();
+  await fillInstallSteps();
   applyTexts();
   if (S.onboarded) startSettings(); else startOnboarding();
 })();

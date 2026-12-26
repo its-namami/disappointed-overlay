@@ -36,11 +36,13 @@ let lastReport = null;          // only the latest report, in memory
 let lastSample = null;          // only the latest result, in memory
 let pausedUntil = 0, lastOverlayAt = 0, timer = null, nextAt = 0;
 
-const ownExtension = app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(__dirname, '..', 'extension');
+const ownFiles = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
 // The browser needs a copy that stays: an AppImage gets a new temporary folder on every start,
 // and a Mac's file dialog can't look inside an app.
-const copyExtension = (LINUX || MAC) && app.isPackaged;
-const extensionDir = () => (copyExtension ? path.join(app.getPath('userData'), 'extension') : ownExtension);
+const copyFiles = (LINUX || MAC) && app.isPackaged;
+const filesDir = () => (copyFiles ? app.getPath('userData') : ownFiles);
+const extensionDir = () => path.join(filesDir(), 'extension'); // Chromium browsers
+const firefoxFile = () => path.join(filesDir(), 'firefox', 'disappointed-overlay.xpi');
 
 const t = (key) => STRINGS[uiLanguage(store.get().language)][key];
 
@@ -58,7 +60,10 @@ async function sample({ force = false } = {}) {
   if (!force && Date.now() < pausedUntil) return { hit: false, reason: 'paused', detail: '' };
   if (!force && Date.now() - lastOverlayAt < s.cooldownSec * 1000) return { hit: false, reason: 'cooldown', detail: '' };
   const fg = await getForeground();
-  if (isBrowser(fg)) await bridge.requestReport(); // judge the tab that is open right now
+  if (isBrowser(fg)) {
+    lastReport = null; // it may be from another browser
+    await bridge.requestReport(); // only the browser in front answers, with the tab that is open right now
+  }
   const result = decide(fg, lastReport, s);
   lastSample = { ...result, time: Date.now() };
   console.log('[sample]', fg && fg.process, '->', STRINGS.en[result.reason], result.detail);
@@ -210,7 +215,8 @@ function registerIpc() {
   });
   ipcMain.handle('ext:status', () => ({ connected: bridge.isConnected(), outdated: bridge.isOutdated() }));
   ipcMain.handle('ext:openFolder', () => shell.openPath(extensionDir()));
-  ipcMain.handle('ext:path', () => extensionDir());
+  ipcMain.handle('ext:showFirefoxFile', () => shell.showItemInFolder(firefoxFile()));
+  ipcMain.handle('ext:paths', () => ({ chromium: extensionDir(), firefox: firefoxFile() }));
   ipcMain.handle('overlay:test', () => { showOverlay(); });
   ipcMain.handle('sample:now', () => sample({ force: true }));
   ipcMain.handle('sample:info', () => ({ pausedUntil, lastSample }));
@@ -224,7 +230,7 @@ app.whenReady().then(() => {
     app.exit(1);
     return;
   }
-  if (copyExtension) fs.cpSync(ownExtension, extensionDir(), { recursive: true });
+  if (copyFiles) for (const dir of ['extension', 'firefox']) fs.cpSync(path.join(ownFiles, dir), path.join(filesDir(), dir), { recursive: true });
   store = createStore(app.getPath('userData'));
   bridge = startServer({
     port: Number(process.env.DISAPPOINTED_PORT) || PORT, // tests use their own port

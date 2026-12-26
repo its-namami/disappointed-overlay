@@ -189,6 +189,9 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   check('settings show Connected', await waitFor(() => ui.run(`document.querySelector('#ext-status').textContent === 'Extension: Connected'`)));
   await ui.screenshot('4-settings.png');
 
+  const files = await ui.run('api.extensionPaths()');
+  check('extension files exist', fs.existsSync(path.join(files.chromium, 'manifest.json')) && fs.existsSync(files.firefox));
+
   // A browser that still runs old extension code is pointed out
   const old = await connectFake(token, '0.1.0');
   check('outdated extension is reported', await waitFor(() => visible('#outdated')));
