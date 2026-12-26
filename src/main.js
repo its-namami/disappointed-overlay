@@ -128,7 +128,26 @@ function openSettings() {
   settingsWin.on('closed', () => { settingsWin = null; });
 }
 
+// At login the app can be faster than the desktop's tray, and an icon added too early never shows up.
+async function trayReady() {
+  if (!LINUX) return;
+  const watcher = 'org.kde.StatusNotifierWatcher';
+  const args = ['--user', 'get-property', watcher, '/StatusNotifierWatcher', watcher, 'IsStatusNotifierHostRegistered'];
+  for (let i = 0; i < 60; i++) {
+    const answer = await new Promise((resolve) => execFile('busctl', args, (_e, out) => resolve(out || '')));
+    if (answer.includes('true')) return;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
+function createTray() {
+  tray = new Tray(ICON);
+  tray.on('click', openSettings);
+  updateTray();
+}
+
 function updateTray() {
+  if (!tray) return;
   const paused = Date.now() < pausedUntil;
   tray.setToolTip(paused ? `Disappointed Overlay (${t('trayPaused')})` : 'Disappointed Overlay');
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -198,9 +217,7 @@ app.whenReady().then(() => {
   });
   registerIpc();
   applyStartOnLogin();
-  tray = new Tray(ICON);
-  tray.on('click', openSettings);
-  updateTray();
+  trayReady().then(createTray);
   if (!store.get().onboarded) openSettings(); else scheduleNext();
 });
 
