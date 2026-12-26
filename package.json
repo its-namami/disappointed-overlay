@@ -1,6 +1,6 @@
 {
   "name": "disappointed-overlay",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Disappointed Overlay",
   "main": "src/main.js",
   "scripts": {
@@ -14,8 +14,8 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "local.disappointed.overlay",
@@ -37,5 +37,10 @@
       "!**/node_modules/koffi/build/koffi/!(win32_x64)/**"
     ]
   },
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "tar": "^8.0.2",
+    "minimatch": "^11.0.8",
+    "semver": "^7.8.6"
+  }
 }
