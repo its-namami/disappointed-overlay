@@ -17,7 +17,7 @@ If nothing is open, there's nothing to do.
 
 1. Open [Actions > Release](https://github.com/its-namami/disappointed-overlay/actions/workflows/release.yml).
 2. Click **Run workflow**, keep **patch** and click the green button.
-3. Wait about 10 minutes. The new version then appears under [Releases](https://github.com/its-namami/disappointed-overlay/releases).
+3. Wait about 15 minutes. The new version for Windows and Linux then appears under [Releases](https://github.com/its-namami/disappointed-overlay/releases).
 
 If a test fails, nothing is published.
 

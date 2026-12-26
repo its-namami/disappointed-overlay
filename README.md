@@ -2,18 +2,28 @@
 
 <img src="src/ui/icon.svg" width="96" alt="A disappointed face">
 
-A small Windows app that checks what you're doing at random moments. If it catches you on an app, site or YouTube channel you wanted to avoid, it shows a short quote on top of your screen:
+A small app for Windows, and for Linux with [niri](https://github.com/YaLTeR/niri), that checks what you're doing at random moments. If it catches you on an app, site or YouTube channel you wanted to avoid, it shows a short quote on top of your screen:
 
 > You said "just five minutes" an hour ago.
 
 ![A quote at the bottom of the screen while a video is playing](docs/overlay.png)
 
-It never blocks anything. The quote disappears when you click it, press Esc or wait a few seconds.
+It never blocks anything. The quote disappears when you click it, press Esc (Windows only) or wait a few seconds.
 
 ## Install
 
+On Windows:
+
 1. Download the setup file from [Releases](https://github.com/its-namami/disappointed-overlay/releases) and run it. The app isn't signed, so Windows may warn you. Choose **More info**, then **Run anyway**.
 2. The app then helps you choose a language and install the browser extension.
+
+On Linux with niri:
+
+1. Install [Quickshell](https://quickshell.org). If you use Dux shell (DMS), you already have it. Without it, quotes appear as normal notifications.
+2. Download the AppImage from [Releases](https://github.com/its-namami/disappointed-overlay/releases): `x86_64` for most computers, `arm64` for ARM. Put it where it can stay.
+3. Make it executable with `chmod +x Disappointed-Overlay-*.AppImage` and open it.
+
+Other Linux desktops don't work. To find the ID of an app you want to add, run `niri msg pick-window` and click its window.
 
 The extension works in Chrome, Edge and other Chromium browsers. Without it, the app can only check apps, not websites. After an update, reload the extension on your browser's extensions page. The app tells you when that's needed.
 
@@ -37,15 +47,15 @@ Everything stays on your computer. There are no accounts, no tracking and no his
 
 ## Development
 
-You need Windows and Node.js.
+You need Node.js, and Windows or Linux with niri.
 
 ```
 npm install
 npm start        # run the app
 npm test         # quick logic tests
 npm run test:app # test the whole app, takes about a minute
-npm run dist     # build the setup file into dist/
-npm run icon     # rebuild icon.ico after changing icon.svg
+npm run dist     # build the setup file or AppImages into dist/
+npm run icon     # rebuild the icons after changing icon.svg
 ```
 
 If `npm run dist` fails with "Cannot create symbolic link", turn on Developer Mode in Windows and try again.

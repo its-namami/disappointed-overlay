@@ -1,14 +1,17 @@
 'use strict';
 const path = require('path');
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, globalShortcut, shell } = require('electron');
+const fs = require('fs');
+const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, screen, globalShortcut, shell } = require('electron');
 const { createStore } = require('./store');
 const { startServer, PORT } = require('./server');
 const { getForeground } = require('./foreground');
+const { openOverlay } = require('./niri');
 const { decide, isBrowser, nextDelayMs } = require('./decide');
 const { pickQuote, categoryTree } = require('./quotes');
 const { STRINGS, uiLanguage } = require('./ui/strings');
 
-const ICON = path.join(__dirname, 'ui', 'icon.ico');
+const LINUX = process.platform === 'linux';
+const ICON = path.join(__dirname, 'ui', LINUX ? 'icon.png' : 'icon.ico');
 
 // "npm start" and the installed app share one settings folder and one running instance.
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'disappointed-overlay'));
@@ -22,12 +25,15 @@ app.on('web-contents-created', (_e, contents) => {
   contents.session.setPermissionRequestHandler((_c, _permission, answer) => answer(false));
 });
 
-let store, bridge, tray, settingsWin = null, overlayWin = null;
+let store, bridge, tray, settingsWin = null, overlayWin = null, closeOverlay = () => {};
 let lastReport = null;          // only the latest report, in memory
 let lastSample = null;          // only the latest result, in memory
 let pausedUntil = 0, lastOverlayAt = 0, timer = null, nextAt = 0;
 
-const extensionDir = () => (app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(__dirname, '..', 'extension'));
+const ownExtension = app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(__dirname, '..', 'extension');
+// An AppImage gets a new temporary folder on every start, so the browser needs a copy that stays.
+const copyExtension = LINUX && app.isPackaged;
+const extensionDir = () => (copyExtension ? path.join(app.getPath('userData'), 'extension') : ownExtension);
 
 const t = (key) => STRINGS[uiLanguage(store.get().language)][key];
 
@@ -44,7 +50,7 @@ async function sample({ force = false } = {}) {
   const s = store.get();
   if (!force && Date.now() < pausedUntil) return { hit: false, reason: 'paused', detail: '' };
   if (!force && Date.now() - lastOverlayAt < s.cooldownSec * 1000) return { hit: false, reason: 'cooldown', detail: '' };
-  const fg = getForeground();
+  const fg = await getForeground();
   if (isBrowser(fg)) await bridge.requestReport(); // judge the tab that is open right now
   const result = decide(fg, lastReport, s);
   lastSample = { ...result, time: Date.now() };
@@ -79,6 +85,11 @@ function showOverlay() {
   hideOverlay();
   lastOverlayAt = Date.now();
   const quote = pickQuote(s.quotes, s.language, s.exclusions);
+  if (LINUX) {
+    const overlay = { quote, hint: t('dismiss'), placement: s.placement, seconds: s.overlayDurationSec };
+    closeOverlay = openOverlay(overlay, () => new Notification({ title: 'Disappointed Overlay', body: quote, icon: ICON }).show());
+    return;
+  }
   const w = 460, h = 130;
   const { x, y } = overlayPosition(w, h);
   overlayWin = new BrowserWindow({
@@ -98,6 +109,7 @@ function showOverlay() {
 }
 
 function hideOverlay() {
+  if (LINUX) { closeOverlay(); return; }
   globalShortcut.unregister('Escape');
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
   overlayWin = null;
@@ -129,7 +141,13 @@ function updateTray() {
 
 // Only the built app starts on login: with "npm start" Windows would launch a bare electron.exe.
 function applyStartOnLogin() {
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: store.get().startOnLogin });
+  if (!app.isPackaged || process.env.DISAPPOINTED_PORT) return; // tests leave your login settings alone
+  const { startOnLogin } = store.get();
+  if (!LINUX) { app.setLoginItemSettings({ openAtLogin: startOnLogin }); return; }
+  const file = path.join(app.getPath('appData'), 'autostart', 'disappointed-overlay.desktop');
+  if (!startOnLogin) { fs.rmSync(file, { force: true }); return; }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Disappointed Overlay\nExec="${process.env.APPIMAGE || process.execPath}"\n`);
 }
 
 // ---------- IPC ----------
@@ -157,6 +175,12 @@ function registerIpc() {
 }
 
 app.whenReady().then(() => {
+  if (LINUX && !process.env.NIRI_SOCKET) {
+    dialog.showErrorBox('Disappointed Overlay', 'On Linux, this app only works with the niri window manager.');
+    app.exit(1);
+    return;
+  }
+  if (copyExtension) fs.cpSync(ownExtension, extensionDir(), { recursive: true });
   store = createStore(app.getPath('userData'));
   bridge = startServer({
     port: Number(process.env.DISAPPOINTED_PORT) || PORT, // tests use their own port
@@ -174,4 +198,4 @@ app.whenReady().then(() => {
 
 app.on('second-instance', openSettings);
 app.on('window-all-closed', (e) => { /* stay in tray */ });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { hideOverlay(); globalShortcut.unregisterAll(); });

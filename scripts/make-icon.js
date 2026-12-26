@@ -1,4 +1,4 @@
-// Turns src/ui/icon.svg into src/ui/icon.ico. Run after changing the SVG: npm run icon
+// Turns src/ui/icon.svg into src/ui/icon.ico and icon.png. Run after changing the SVG: npm run icon
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -66,5 +66,6 @@ app.whenReady().then(async () => {
     images.push({ size, data: size === 256 ? Buffer.from(data, 'base64') : toBitmap(data, size) });
   }
   fs.writeFileSync(path.join(dir, 'icon.ico'), buildIco(images));
+  fs.writeFileSync(path.join(dir, 'icon.png'), images.at(-1).data); // 256 px, for Linux
   app.exit(0);
 });

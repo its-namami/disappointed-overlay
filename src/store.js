@@ -12,7 +12,7 @@ const DEFAULTS = {
   exclusions: [],
   quotes: STARTER_QUOTES,
   starterVersion: STARTER_VERSION,
-  badApps: ['steam.exe', 'discord.exe'],
+  badApps: process.platform === 'linux' ? ['steam', 'discord'] : ['steam.exe', 'discord.exe'],
   badSites: ['reddit.com', 'twitter.com', 'x.com', 'instagram.com', 'tiktok.com'],
   goodChannels: [],
   unknownChannelBlock: true,

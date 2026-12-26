@@ -42,7 +42,7 @@ test('decide: apps, sites, youtube, stale data', () => {
   const now = Date.now();
   const chrome = { process: 'chrome.exe' };
   const r = (url, channel, age = 0) => ({ url, channel, time: now - age });
-  assert.equal(decide({ process: 'Steam.exe' }, null, s, now).hit, true);
+  assert.equal(decide({ process: 'Steam.exe' }, null, { ...s, badApps: ['steam.exe'] }, now).hit, true);
   assert.equal(decide({ process: 'code.exe' }, r('https://reddit.com', ''), s, now).hit, false);
   assert.equal(decide(chrome, r('https://old.reddit.com/r/x', ''), s, now).hit, true);
   assert.equal(decide(chrome, r('https://old.reddit.com/r/x', '', 11 * 60000), s, now).hit, false);
@@ -52,6 +52,14 @@ test('decide: apps, sites, youtube, stale data', () => {
   assert.equal(decide(chrome, r('https://www.youtube.com/', 'unknown'), s, now).hit, true);
   assert.equal(decide(chrome, r('https://www.youtube.com/', 'unknown'), { ...s, unknownChannelBlock: false }, now).hit, false);
   assert.equal(decide(chrome, r('https://github.com', ''), s, now).hit, false);
+});
+
+test('linux app ids work like process names', () => {
+  const s = { ...DEFAULTS, badApps: ['steam'] };
+  const report = { url: 'https://reddit.com', channel: '', time: Date.now() };
+  assert.equal(decide({ process: 'steam' }, null, s).reason, 'badApp');
+  assert.equal(decide({ process: 'helium' }, report, s).reason, 'badSite');
+  assert.equal(decide({ process: 'org.chromium.Chromium' }, report, s).reason, 'badSite');
 });
 
 test('youtube channels match by link, handle, id or name', () => {

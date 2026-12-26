@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const invoke = (ch) => (arg) => ipcRenderer.invoke(ch, arg);
 contextBridge.exposeInMainWorld('api', {
+  isLinux: process.platform === 'linux',
   getSettings: invoke('settings:get'),
   setSettings: invoke('settings:set'),
   categoryTree: invoke('categories:tree'),

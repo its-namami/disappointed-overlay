@@ -9,6 +9,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const WebSocket = require('ws');
 const { getForeground } = require('../src/foreground');
+const { startFakeNiri } = require('./fake-niri');
 
 const PORT = '47825';
 const BRIDGE = '127.0.0.1:' + PORT;
@@ -17,12 +18,15 @@ const EXTENSION = { Origin: 'chrome-extension://e2e-test' };
 const TOKEN_HEADERS = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'cors' };
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'disappointed-test-'));
 const outDir = process.argv[2] || profile;
+const LINUX = process.platform === 'linux';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
 
 function startApp() {
   const root = path.join(__dirname, '..');
-  const built = path.join(root, 'dist', 'win-unpacked', 'Disappointed Overlay.exe');
+  const built = path.join(root, 'dist', ...(LINUX
+    ? [process.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked', 'disappointed-overlay']
+    : ['win-unpacked', 'Disappointed Overlay.exe']));
   const useBuilt = fs.existsSync(built);
   console.log('INFO testing', useBuilt ? 'the built app' : 'the source code');
   const args = ['--remote-debugging-port=9333', '--user-data-dir=' + profile];
@@ -50,6 +54,21 @@ async function findPage(file) {
     const pages = await (await fetch('http://127.0.0.1:9333/json')).json();
     return pages.find((p) => p.url.includes(file)) || null;
   } catch { return null; }
+}
+
+// The quote on screen, or null. On Linux the overlay is a Quickshell process instead of a page.
+async function shownQuote() {
+  if (!LINUX) {
+    const page = await findPage('overlay.html');
+    return page && new URL(page.url).searchParams.get('q');
+  }
+  for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    try {
+      if (!fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('ui/overlay.qml')) continue;
+      return fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find((v) => v.startsWith('NUDGE_QUOTE=')).slice(12);
+    } catch {} // not ours, or already gone
+  }
+  return null;
 }
 
 async function attach(page) {
@@ -105,6 +124,7 @@ function connectFake(token, version = require('../extension/manifest.json').vers
 }
 
 (async () => {
+  if (LINUX && !process.env.NIRI_SOCKET) await startFakeNiri(profile); // on GitHub
   startApp();
   const page = await waitFor(() => findPage('settings.html'), 30000);
   check('app starts and opens onboarding', !!page);
@@ -134,7 +154,7 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   const ext = await connectFake(token);
   check('fake extension connects', !!ext);
   check('retry advances after connection', await waitFor(() => visible('[data-step=first]'), 5000));
-  check('first sample shows overlay', !!(await waitFor(() => findPage('overlay.html'), 5000)));
+  check('first sample shows overlay', !!(await waitFor(shownQuote, 5000)));
   await sleep(500);
   console.log('INFO first sample:', await ui.run(`document.querySelector('#ob-result').textContent`));
   await ui.run(`document.querySelector('#ob-finish').click()`);
@@ -190,47 +210,48 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   await sleep(300);
   check('custom quote added', (await ui.run(`document.querySelectorAll('#quotes tbody tr').length`)) === 1);
   await ui.run('api.testOverlay()');
-  const customPage = await waitFor(() => findPage('overlay.html'), 3000);
-  check('custom overlay uses own quote', !!customPage && new URL(customPage.url).searchParams.get('q') === 'My own quote');
+  check('custom overlay uses own quote', !!(await waitFor(async () => (await shownQuote()) === 'My own quote', 3000)));
   await choose('en');
   await ui.run('api.setSettings({ cooldownSec: 0 })');
 
   // Real foreground window -> decision -> overlay
-  const fg = getForeground();
+  const fg = await getForeground();
   console.log('INFO foreground:', fg && fg.process);
   if (fg && fg.process) {
     await ui.run(`api.setSettings({ badApps: ${JSON.stringify([fg.process])} })`);
     const result = await ui.run('api.sampleNow()');
     check('sample hits foreground app', result.hit, result.reason);
-    check('sample shows overlay', !!(await waitFor(() => findPage('overlay.html'), 3000)));
+    check('sample shows overlay', !!(await waitFor(shownQuote, 3000)));
   }
 
   // Overlay
   await ui.run('api.setSettings({ overlayDurationSec: 3 })');
   await ui.run('api.testOverlay()');
   await sleep(1000);
+  check('test overlay appears', !!(await shownQuote()));
   let overlayPage = await findPage('overlay.html');
-  check('test overlay appears', !!overlayPage);
   if (overlayPage) {
     const overlay = await attach(overlayPage);
     check('overlay has a quote', !!(await overlay.run(`document.querySelector('#q').textContent`)));
     await overlay.screenshot('5-overlay.png');
   }
   // Both windows share a process, so compare window titles rather than pids.
-  const after = getForeground();
+  const after = await getForeground();
   check('overlay does not take focus', fg?.title === after?.title, `"${fg && fg.title}" -> "${after && after.title}"`);
   await sleep(3000);
-  check('overlay auto-dismisses', !(await findPage('overlay.html')));
+  check('overlay auto-dismisses', !(await shownQuote()));
 
-  await ui.run('api.testOverlay()');
-  await sleep(800);
-  overlayPage = await findPage('overlay.html');
-  if (overlayPage) {
-    const overlay = await attach(overlayPage);
-    await overlay.run('setTimeout(() => document.body.click(), 50); true');
-    await sleep(500);
+  if (!LINUX) { // clicking a Quickshell overlay has to be tried by hand
+    await ui.run('api.testOverlay()');
+    await sleep(800);
+    overlayPage = await findPage('overlay.html');
+    if (overlayPage) {
+      const overlay = await attach(overlayPage);
+      await overlay.run('setTimeout(() => document.body.click(), 50); true');
+      await sleep(500);
+    }
+    check('click dismisses overlay', !!overlayPage && !(await findPage('overlay.html')));
   }
-  check('click dismisses overlay', !!overlayPage && !(await findPage('overlay.html')));
 
   // Disconnect
   if (ext) ext.close();
