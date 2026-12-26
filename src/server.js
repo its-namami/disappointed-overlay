@@ -9,14 +9,16 @@ const { WebSocketServer } = require('ws');
 
 const PORT = 47823;
 const isLocal = (addr) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr);
-const isExtOrigin = (o) => /^(chrome-extension|extension):\/\//.test(o || '');
+const isExtOrigin = (o) => /^(chrome-extension|extension|moz-extension):\/\//.test(o || '');
 
-// Chrome and Edge send no Origin on an extension's GET request. They do send Sec-Fetch-*
-// headers, which web pages cannot change: a page's request is "cross-site", never "none",
-// and opening the URL in a tab is "navigate", not "cors".
+// Browsers send no Origin on an extension's GET request. They do send Sec-Fetch-* headers,
+// which web pages cannot change. For an extension, the site is "none" (Chrome, Edge) or
+// "same-origin" (Firefox). A page's request is "cross-site", and opening the URL in a tab
+// is "navigate", not "cors". The Host check stops websites whose name points to this computer.
 function isExtensionRequest(headers) {
+  if (!/^127\.0\.0\.1:\d+$/.test(headers.host || '')) return false;
   if (headers.origin) return isExtOrigin(headers.origin);
-  return headers['sec-fetch-site'] === 'none' && headers['sec-fetch-mode'] === 'cors';
+  return ['none', 'same-origin'].includes(headers['sec-fetch-site']) && headers['sec-fetch-mode'] === 'cors';
 }
 
 function startServer({ tokenFile, onReport, extensionVersion, port = PORT }) {
@@ -66,7 +68,7 @@ function startServer({ tokenFile, onReport, extensionVersion, port = PORT }) {
   server.on('error', (e) => console.error('bridge server error', e.message));
   server.listen(port, '127.0.0.1');
   // Ask for the current tab. Resolves on the next report, or after a timeout.
-  function requestReport(timeoutMs = 2500) {
+  function requestReport(timeoutMs = 4000) {
     if (!clients.size) return Promise.resolve();
     return new Promise((resolve) => {
       waiting.push(resolve);

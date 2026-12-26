@@ -27,11 +27,7 @@
 
     <section data-step="install" hidden>
       <h1 data-t="installTitle"></h1>
-      <ol>
-        <li data-t="installStep1"></li>
-        <li data-t="installStep2"></li>
-        <li><span data-t="installStep3"></span><br><code id="ob-extpath"></code> <button id="ob-openext" data-t="openFolder"></button></li>
-      </ol>
+      <div class="install-steps"></div>
       <button class="primary" id="ob-installed" data-t="installed"></button>
       <div id="ob-check" hidden>
         <p id="ob-wait"><span class="spinner"></span> <span data-t="waiting"></span></p>
@@ -54,6 +50,7 @@
   <main id="settings" hidden>
     <header><h1>Disappointed Overlay</h1><span id="ext-status" class="status">…</span></header>
     <p id="outdated" class="warning" data-t="outdatedNote" hidden></p>
+    <details><summary data-t="installAnother"></summary><div class="install-steps"></div></details>
 
     <fieldset><legend data-t="language"></legend>
       <select id="language"></select>
@@ -91,6 +88,21 @@
     </fieldset>
     <p class="note" data-t="privacy"></p>
   </main>
+  <!-- Shown in the setup and in the settings. -->
+  <template id="install-steps">
+    <h3>Chrome, Edge, Brave, Helium…</h3>
+    <ol>
+      <li data-t="installStep1"></li>
+      <li data-t="installStep2"></li>
+      <li><span data-t="installStep3"></span><br><code data-path="chromium"></code> <button data-open="openExtensionFolder" data-t="openFolder"></button></li>
+    </ol>
+    <h3>Firefox, Zen…</h3>
+    <ol>
+      <li data-t="firefoxStep1"></li>
+      <li><span data-t="firefoxStep2"></span><br><code data-path="firefox"></code> <button data-open="showFirefoxFile" data-t="openFolder"></button></li>
+    </ol>
+  </template>
+
   <script src="strings.js"></script>
   <script src="settings.js"></script>
 </body>

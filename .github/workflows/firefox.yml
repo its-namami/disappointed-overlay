@@ -1,0 +1,31 @@
+# The Firefox button: Mozilla signs the extension, and the signed file is saved in firefox/.
+# Only needed after a change to the extension. Setup: see UPDATING.md.
+name: Firefox
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npx --yes web-ext@10.10.0 sign --source-dir extension --artifacts-dir signed --channel unlisted
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_SECRET }}
+      - run: |
+          mv signed/*.xpi firefox/disappointed-overlay.xpi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add firefox
+          git commit -m "chore(firefox): sign the extension"
+          git push
