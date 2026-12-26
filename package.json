@@ -36,5 +36,6 @@
       "!**/node_modules/koffi/{src,vendor,doc}/**",
       "!**/node_modules/koffi/build/koffi/!(win32_x64)/**"
     ]
-  }
+  },
+  "license": "MIT"
 }

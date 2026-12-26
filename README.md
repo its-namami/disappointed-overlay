@@ -44,3 +44,7 @@ npm run icon     # rebuild icon.ico after changing icon.svg
 `test/e2e.js` tests the running app. The instructions are at the top of the file.
 
 If `npm run dist` fails with "Cannot create symbolic link", turn on Developer Mode in Windows and try again.
+
+## License
+
+[MIT](LICENSE): do what you like with it, but keep the copyright notice. It comes without any warranty.
