@@ -1,4 +1,4 @@
-// Which window is in front? On Windows via Win32 FFI (koffi, prebuilt — no compiler needed), on Linux via niri.
+// Which window is in front? On Windows via Win32 FFI (koffi, prebuilt — no compiler needed), on Linux via niri, on Macs via lsappinfo.
 'use strict';
 let api = null;
 
@@ -23,6 +23,7 @@ const str = (buf, n) => Buffer.from(buf.buffer, 0, n * 2).toString('utf16le');
 async function getForeground() {
   try {
     if (process.platform === 'linux') return await require('./niri').getForeground();
+    if (process.platform === 'darwin') return await require('./mac').getForeground();
     const a = load();
     const hwnd = a.GetForegroundWindow();
     if (!hwnd) return null;

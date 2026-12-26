@@ -1,4 +1,4 @@
-// Turns src/ui/icon.svg into src/ui/icon.ico and icon.png. Run after changing the SVG: npm run icon
+// Turns src/ui/icon.svg into src/ui/icon.ico, icon.png and icon-mac.png. Run after changing the SVG: npm run icon
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -16,6 +16,18 @@ function draw(svgUrl, size) {
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, size, size);
       resolve(size === 256 ? canvas.toDataURL('image/png').split(',')[1] : [...ctx.getImageData(0, 0, size, size).data]);
+    };
+    img.src = svgUrl;
+  });
+}
+
+function drawMac(svgUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1024, height: 1024 });
+      canvas.getContext('2d').drawImage(img, 100, 100, 824, 824);
+      resolve(canvas.toDataURL('image/png').split(',')[1]);
     };
     img.src = svgUrl;
   });
@@ -67,5 +79,8 @@ app.whenReady().then(async () => {
   }
   fs.writeFileSync(path.join(dir, 'icon.ico'), buildIco(images));
   fs.writeFileSync(path.join(dir, 'icon.png'), images.at(-1).data); // 256 px, for Linux
+  // Mac icons are larger and have some space around them.
+  const macIcon = await win.webContents.executeJavaScript(`(${drawMac})(${JSON.stringify(svgUrl)})`);
+  fs.writeFileSync(path.join(dir, 'icon-mac.png'), Buffer.from(macIcon, 'base64'));
   app.exit(0);
 });

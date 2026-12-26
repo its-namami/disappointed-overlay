@@ -6,13 +6,15 @@ const { LANGUAGES } = require('./ui/strings');
 
 const STARTER_VERSION = 2;
 
+const BAD_APPS = { win32: ['steam.exe', 'discord.exe'], linux: ['steam', 'discord'], darwin: ['Steam', 'Discord'] };
+
 const DEFAULTS = {
   onboarded: false,
   language: 'en', // en | de | ja | custom: sets both the interface and the quotes
   exclusions: [],
   quotes: STARTER_QUOTES,
   starterVersion: STARTER_VERSION,
-  badApps: process.platform === 'linux' ? ['steam', 'discord'] : ['steam.exe', 'discord.exe'],
+  badApps: BAD_APPS[process.platform] || [],
   badSites: ['reddit.com', 'twitter.com', 'x.com', 'instagram.com', 'tiktok.com'],
   goodChannels: [],
   unknownChannelBlock: true,

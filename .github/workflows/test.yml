@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -25,7 +25,7 @@ jobs:
       - run: npm test
       - run: npm run dist
       - run: npm run test:app
-        if: runner.os == 'Windows'
+        if: runner.os != 'Linux'
       # Linux needs a pretend screen, and Ubuntu blocks Chromium's sandbox by default.
       - run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

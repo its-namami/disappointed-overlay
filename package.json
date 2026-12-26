@@ -59,6 +59,30 @@
     ],
     "toolsets": {
       "appimage": "1.0.3"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "src/ui/icon-mac.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "Disappointed-Overlay-${version}-mac-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "LSUIElement": true
+      },
+      "files": [
+        "!src/ui/icon-mac.png",
+        "!**/node_modules/koffi/**",
+        "!**/node_modules/@koromix/**"
+      ]
     }
   },
   "license": "MIT",

@@ -2,7 +2,7 @@
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
-const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, screen, globalShortcut, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, nativeImage, screen, globalShortcut, shell } = require('electron');
 const { createStore } = require('./store');
 const { startServer, PORT } = require('./server');
 const { getForeground } = require('./foreground');
@@ -12,11 +12,13 @@ const { pickQuote, categoryTree } = require('./quotes');
 const { STRINGS, uiLanguage } = require('./ui/strings');
 
 const LINUX = process.platform === 'linux';
-const ICON = path.join(__dirname, 'ui', LINUX ? 'icon.png' : 'icon.ico');
+const MAC = process.platform === 'darwin';
+const ICON = path.join(__dirname, 'ui', LINUX || MAC ? 'icon.png' : 'icon.ico');
 
 // "npm start" and the installed app share one settings folder and one running instance.
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'disappointed-overlay'));
 if (LINUX) app.commandLine.appendSwitch('disable-accelerated-video-decode'); // unused here, and some GPU drivers print an error
+if (MAC) app.setActivationPolicy('accessory'); // lives in the menu bar, not in the Dock
 app.setAppUserModelId('local.disappointed.overlay');
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -33,8 +35,9 @@ let lastSample = null;          // only the latest result, in memory
 let pausedUntil = 0, lastOverlayAt = 0, timer = null, nextAt = 0;
 
 const ownExtension = app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(__dirname, '..', 'extension');
-// An AppImage gets a new temporary folder on every start, so the browser needs a copy that stays.
-const copyExtension = LINUX && app.isPackaged;
+// The browser needs a copy that stays: an AppImage gets a new temporary folder on every start,
+// and a Mac's file dialog can't look inside an app.
+const copyExtension = (LINUX || MAC) && app.isPackaged;
 const extensionDir = () => (copyExtension ? path.join(app.getPath('userData'), 'extension') : ownExtension);
 
 const t = (key) => STRINGS[uiLanguage(store.get().language)][key];
@@ -98,10 +101,11 @@ function showOverlay() {
     x: Math.round(x), y: Math.round(y), width: w, height: h,
     frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, focusable: false,
     resizable: false, movable: false, show: false, hasShadow: false,
+    ...(MAC && { type: 'panel' }), // a panel can appear without activating the app
     webPreferences: { preload: path.join(__dirname, 'preload.js') }
   });
   overlayWin.setAlwaysOnTop(true, 'screen-saver');
-  overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   overlayWin.loadFile(path.join(__dirname, 'ui', 'overlay.html'), { query: { q: quote, lang: uiLanguage(s.language), hint: t('dismiss') } });
   overlayWin.once('ready-to-show', () => overlayWin && overlayWin.showInactive());
   const win = overlayWin;
@@ -119,6 +123,7 @@ function hideOverlay() {
 
 // ---------- windows / tray ----------
 function openSettings() {
+  if (MAC) app.focus({ steal: true }); // menu bar apps otherwise open behind other windows
   if (settingsWin) { settingsWin.show(); settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({
     width: 880, height: 760, title: 'Disappointed Overlay', icon: ICON, autoHideMenuBar: true,
@@ -140,9 +145,16 @@ async function trayReady() {
   }
 }
 
+function menuBarIcon() {
+  const large = nativeImage.createFromPath(ICON);
+  const icon = large.resize({ width: 18, quality: 'best' });
+  icon.addRepresentation({ scaleFactor: 2, dataURL: large.resize({ width: 36, quality: 'best' }).toDataURL() });
+  return icon;
+}
+
 function createTray() {
-  tray = new Tray(ICON);
-  tray.on('click', openSettings);
+  tray = new Tray(MAC ? menuBarIcon() : ICON);
+  if (!MAC) tray.on('click', openSettings); // on a Mac, a click opens the menu
   updateTray();
 }
 
@@ -222,5 +234,6 @@ app.whenReady().then(() => {
 });
 
 app.on('second-instance', openSettings);
+app.on('activate', () => { if (store) openSettings(); }); // opening the app again on a Mac
 app.on('window-all-closed', (e) => { /* stay in tray */ });
 app.on('will-quit', () => { hideOverlay(); globalShortcut.unregisterAll(); });

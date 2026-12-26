@@ -62,6 +62,15 @@ test('linux app ids work like process names', () => {
   assert.equal(decide({ process: 'org.chromium.Chromium' }, report, s).reason, 'badSite');
 });
 
+test('mac apps match by name or bundle id', () => {
+  const s = { ...DEFAULTS, badApps: ['Discord'] };
+  const discord = { process: 'Discord', id: 'com.hnc.Discord' };
+  assert.equal(decide(discord, null, s).reason, 'badApp');
+  assert.equal(decide(discord, null, { ...s, badApps: ['com.hnc.Discord'] }).reason, 'badApp');
+  const report = { url: 'https://reddit.com', channel: '', time: Date.now() };
+  assert.equal(decide({ process: 'Brave Browser', id: 'com.brave.Browser' }, report, s).reason, 'badSite');
+});
+
 test('youtube channels match by link, handle, id or name', () => {
   const report = { url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw', channel: 'jawed', channelId: 'UC4QobU6STFB0P71PMvOGN5A', handle: '@jawed', time: Date.now() };
   for (const entry of ['jawed', 'Jawed', '@jawed', '@Jawed', 'UC4QobU6STFB0P71PMvOGN5A', 'https://www.youtube.com/@jawed/videos', 'youtube.com/channel/UC4QobU6STFB0P71PMvOGN5A?x=1']) {
