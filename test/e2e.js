@@ -4,6 +4,7 @@
 // To keep screenshots: node test/e2e.js <folder>
 'use strict';
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -11,8 +12,7 @@ const WebSocket = require('ws');
 const { getForeground } = require('../src/foreground');
 const { startFakeNiri } = require('./fake-niri');
 
-const PORT = '47825';
-const BRIDGE = '127.0.0.1:' + PORT;
+let BRIDGE = ''; // address of the app under test
 const EXTENSION = { Origin: 'chrome-extension://e2e-test' };
 // Real browsers send no Origin on this request, only Sec-Fetch-* headers.
 const TOKEN_HEADERS = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'cors' };
@@ -22,7 +22,19 @@ const LINUX = process.platform === 'linux';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0, app = null;
 
-function startApp() {
+// A port stays blocked for a while after use, so every test takes a new one.
+function freePort() {
+  return new Promise((resolve) => {
+    const server = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(String(port)));
+    });
+  });
+}
+
+async function startApp() {
+  const port = await freePort();
+  BRIDGE = '127.0.0.1:' + port;
   const root = path.join(__dirname, '..');
   const arm = process.arch === 'arm64';
   const built = path.join(root, 'dist', ...{
@@ -32,8 +44,8 @@ function startApp() {
   }[process.platform]);
   const useBuilt = fs.existsSync(built);
   console.log('INFO testing', useBuilt ? 'the built app' : 'the source code');
-  const args = ['--remote-debugging-port=9333', '--user-data-dir=' + profile];
-  app = spawn(useBuilt ? built : require('electron'), useBuilt ? args : [root, ...args], { env: { ...process.env, DISAPPOINTED_PORT: PORT }, stdio: 'ignore' });
+  const args = ['--remote-debugging-port=0', '--user-data-dir=' + profile];
+  app = spawn(useBuilt ? built : require('electron'), useBuilt ? args : [root, ...args], { env: { ...process.env, DISAPPOINTED_PORT: port }, stdio: 'ignore' });
 }
 
 // Waits until the app is really closed, so that the next test can start right away.
@@ -64,7 +76,8 @@ async function waitFor(fn, timeoutMs = 60000) {
 
 async function findPage(file) {
   try {
-    const pages = await (await fetch('http://127.0.0.1:9333/json')).json();
+    const [debugPort] = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n');
+    const pages = await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
     return pages.find((p) => p.url.includes(file)) || null;
   } catch { return null; }
 }
@@ -140,7 +153,7 @@ function connectFake(token, version = require('../extension/manifest.json').vers
 
 (async () => {
   if (LINUX && !process.env.NIRI_SOCKET) await startFakeNiri(profile); // on GitHub
-  startApp();
+  await startApp();
   const page = await waitFor(() => findPage('settings.html'));
   check('app starts and opens onboarding', !!page);
   if (!page) return finish(1);
