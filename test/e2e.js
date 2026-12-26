@@ -4,6 +4,7 @@
 // To keep screenshots: node test/e2e.js <folder>
 'use strict';
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -11,18 +12,29 @@ const WebSocket = require('ws');
 const { getForeground } = require('../src/foreground');
 const { startFakeNiri } = require('./fake-niri');
 
-const PORT = '47825';
-const BRIDGE = '127.0.0.1:' + PORT;
+let BRIDGE = ''; // address of the app under test
 const EXTENSION = { Origin: 'chrome-extension://e2e-test' };
 // Real browsers send no Origin on this request, only Sec-Fetch-* headers.
 const TOKEN_HEADERS = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'cors' };
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'disappointed-test-'));
-const outDir = process.argv[2] || profile;
+const outDir = process.argv[2];
 const LINUX = process.platform === 'linux';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let failures = 0;
+let failures = 0, app = null;
 
-function startApp() {
+// A port stays blocked for a while after use, so every test takes a new one.
+function freePort() {
+  return new Promise((resolve) => {
+    const server = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(String(port)));
+    });
+  });
+}
+
+async function startApp() {
+  const port = await freePort();
+  BRIDGE = '127.0.0.1:' + port;
   const root = path.join(__dirname, '..');
   const arm = process.arch === 'arm64';
   const built = path.join(root, 'dist', ...{
@@ -32,9 +44,18 @@ function startApp() {
   }[process.platform]);
   const useBuilt = fs.existsSync(built);
   console.log('INFO testing', useBuilt ? 'the built app' : 'the source code');
-  const args = ['--remote-debugging-port=9333', '--user-data-dir=' + profile];
-  const app = spawn(useBuilt ? built : require('electron'), useBuilt ? args : [root, ...args], { env: { ...process.env, DISAPPOINTED_PORT: PORT }, stdio: 'ignore' });
-  process.on('exit', () => app.kill());
+  const args = ['--remote-debugging-port=0', '--user-data-dir=' + profile];
+  app = spawn(useBuilt ? built : require('electron'), useBuilt ? args : [root, ...args], { env: { ...process.env, DISAPPOINTED_PORT: port }, stdio: 'ignore' });
+}
+
+// Waits until the app is really closed, so that the next test can start right away.
+async function finish(code) {
+  const closed = () => app.exitCode !== null || app.signalCode !== null;
+  if (app && !closed()) {
+    app.kill();
+    if (!(await waitFor(closed, 10000))) app.kill('SIGKILL');
+  }
+  process.exit(code);
 }
 
 function check(name, ok, detail = '') {
@@ -42,7 +63,8 @@ function check(name, ok, detail = '') {
   console.log(ok ? 'PASS' : 'FAIL', name, detail);
 }
 
-async function waitFor(fn, timeoutMs) {
+// GitHub's machines can be very slow, so wait for results instead of guessing how long they take.
+async function waitFor(fn, timeoutMs = 60000) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     const value = await fn();
@@ -54,7 +76,8 @@ async function waitFor(fn, timeoutMs) {
 
 async function findPage(file) {
   try {
-    const pages = await (await fetch('http://127.0.0.1:9333/json')).json();
+    const [debugPort] = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n');
+    const pages = await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
     return pages.find((p) => p.url.includes(file)) || null;
   } catch { return null; }
 }
@@ -80,7 +103,7 @@ async function attach(page) {
   let id = 0;
   const call = (method, params = {}) => new Promise((resolve, reject) => {
     const myId = ++id;
-    const timeout = setTimeout(() => reject(new Error(method + ' timed out')), 5000);
+    const timeout = setTimeout(() => reject(new Error(method + ' timed out')), 30000);
     const onMessage = (data) => {
       const msg = JSON.parse(data);
       if (msg.id !== myId) return;
@@ -107,11 +130,13 @@ async function attach(page) {
       return this.run(`document.querySelector('${selector}').value`);
     },
     async screenshotFull(name) {
+      if (!outDir) return;
       const { cssContentSize: size } = await call('Page.getLayoutMetrics');
       const r = await call('Page.captureScreenshot', { captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 } });
       fs.writeFileSync(path.join(outDir, name), Buffer.from(r.data, 'base64'));
     },
     async screenshot(name) {
+      if (!outDir) return;
       const r = await call('Page.captureScreenshot');
       fs.writeFileSync(path.join(outDir, name), Buffer.from(r.data, 'base64'));
     }
@@ -128,13 +153,13 @@ function connectFake(token, version = require('../extension/manifest.json').vers
 
 (async () => {
   if (LINUX && !process.env.NIRI_SOCKET) await startFakeNiri(profile); // on GitHub
-  startApp();
-  const page = await waitFor(() => findPage('settings.html'), 30000);
+  await startApp();
+  const page = await waitFor(() => findPage('settings.html'));
   check('app starts and opens onboarding', !!page);
-  if (!page) process.exit(1);
+  if (!page) return finish(1);
   const ui = await attach(page);
   const visible = (sel) => ui.run(`!!document.querySelector('${sel}')?.offsetParent`);
-  await waitFor(() => visible('[data-step=language]'), 3000);
+  await waitFor(() => visible('[data-step=language]'));
 
   // Bridge access rules
   check('token refused without extension origin', (await fetch(`http://${BRIDGE}/token`)).status === 404);
@@ -144,35 +169,32 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   // Onboarding
   await ui.screenshot('1-language.png');
   await ui.run(`document.querySelector('[data-step=language] [data-next]').click()`);
-  await sleep(300);
+  await waitFor(() => visible('[data-step=exclusions]'));
   await ui.screenshot('2-exclusions.png');
   await ui.run(`document.querySelector('[data-step=exclusions] [data-next]').click()`);
   await ui.run(`document.querySelector('#ob-installed').click()`);
   check('spinner shown', await visible('#ob-wait'));
   const started = Date.now();
-  check('timeout message without extension', await waitFor(() => visible('#ob-fail'), 25000), `after ${Math.round((Date.now() - started) / 1000)} s`);
+  check('timeout message without extension', await waitFor(() => visible('#ob-fail')), `after ${Math.round((Date.now() - started) / 1000)} s`);
   await ui.screenshot('3-timeout.png');
 
   await ui.run(`document.querySelector('#ob-retry').click()`);
   const ext = await connectFake(token);
   check('fake extension connects', !!ext);
-  check('retry advances after connection', await waitFor(() => visible('[data-step=first]'), 5000));
-  check('first sample shows overlay', !!(await waitFor(shownQuote, 5000)));
-  await sleep(500);
+  check('retry advances after connection', await waitFor(() => visible('[data-step=first]')));
+  check('first sample shows overlay', !!(await waitFor(shownQuote)));
+  await waitFor(() => ui.run(`document.querySelector('#ob-result').textContent !== STRINGS.en.runningSample`));
   console.log('INFO first sample:', await ui.run(`document.querySelector('#ob-result').textContent`));
   await ui.run(`document.querySelector('#ob-finish').click()`);
-  await sleep(500);
-  check('settings show Connected', (await ui.run(`document.querySelector('#ext-status').textContent`)) === 'Extension: Connected');
+  check('settings show Connected', await waitFor(() => ui.run(`document.querySelector('#ext-status').textContent === 'Extension: Connected'`)));
   await ui.screenshot('4-settings.png');
 
   // A browser that still runs old extension code is pointed out
   const old = await connectFake(token, '0.1.0');
-  await sleep(2500);
-  check('outdated extension is reported', await visible('#outdated'));
+  check('outdated extension is reported', await waitFor(() => visible('#outdated')));
   await ui.screenshot('4-outdated.png');
   old.close();
-  await sleep(2500);
-  check('warning goes away', !(await visible('#outdated')));
+  check('warning goes away', await waitFor(async () => !(await visible('#outdated'))));
 
   // The settings window never leaves the app's own page
   await ui.run(`setTimeout(() => (location.href = 'https://example.com/')); true`);
@@ -186,35 +208,31 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   }
   await ui.run(`document.querySelectorAll('[data-list=badApps] input')[1].value = 'two.exe'`);
   await ui.run(`document.querySelector('[data-list=badApps] .add button').click()`);
-  await sleep(300);
-  check('several entries added at once', await ui.run(`api.getSettings().then((s) => s.badApps.includes('abc.exe') && s.badApps.includes('two.exe'))`));
+  check('several entries added at once', await waitFor(() => ui.run(`api.getSettings().then((s) => s.badApps.includes('abc.exe') && s.badApps.includes('two.exe'))`)));
 
   // YouTube has its own section and is refused in the bad sites list
   await ui.run(`document.querySelectorAll('[data-list=badSites] input').forEach((i) => (i.value = ''))`);
   await ui.type('[data-list=badSites] input', 'www.youtube.com');
   await ui.run(`document.querySelector('[data-list=badSites] .add button').click()`);
-  await sleep(300);
-  check('youtube refused in bad sites', (await visible('[data-list=badSites] .warning')) && !(await ui.run(`api.getSettings().then((s) => s.badSites.join())`)).includes('youtube'));
+  check('youtube refused in bad sites', (await waitFor(() => visible('[data-list=badSites] .warning'))) && !(await ui.run(`api.getSettings().then((s) => s.badSites.join())`)).includes('youtube'));
   await ui.screenshotFull('5-youtube.png');
 
   // One language choice sets the interface and the quotes
-  const choose = async (code) => {
+  const choose = async (code, label, rows) => {
     await ui.run(`(() => { const s = document.querySelector('#language'); s.value = '${code}'; s.dispatchEvent(new Event('change')); })()`);
-    await sleep(500);
-    return ui.run(`({ label: document.querySelector('[data-t=testOverlay]').textContent, rows: document.querySelectorAll('#quotes tbody tr').length })`);
-  };
-  for (const [code, label, rows] of [['de', 'Overlay testen', 70], ['ja', '表示テスト', 70], ['custom', 'Test overlay', 0]]) {
-    const r = await choose(code);
-    check('language ' + code, r.label === label && r.rows === rows, r.rows + ' quotes');
+    const done = await waitFor(() => ui.run(`S.language === '${code}' && document.querySelector('[data-t=testOverlay]').textContent === '${label}' && document.querySelectorAll('#quotes tbody tr').length === ${rows}`));
+    check('language ' + code, done, rows + ' quotes');
     await ui.screenshotFull(`6-${code}.png`);
-  }
+  };
+  await choose('de', 'Overlay testen', 70);
+  await choose('ja', '表示テスト', 70);
+  await choose('custom', 'Test overlay', 0);
   await ui.type('.new-text', 'My own quote');
   await ui.run(`document.querySelector('#add-quotes').click()`);
-  await sleep(300);
-  check('custom quote added', (await ui.run(`document.querySelectorAll('#quotes tbody tr').length`)) === 1);
+  check('custom quote added', await waitFor(() => ui.run(`document.querySelectorAll('#quotes tbody tr').length === 1`)));
   await ui.run('api.testOverlay()');
-  check('custom overlay uses own quote', !!(await waitFor(async () => (await shownQuote()) === 'My own quote', 3000)));
-  await choose('en');
+  check('custom overlay uses own quote', !!(await waitFor(async () => (await shownQuote()) === 'My own quote')));
+  await choose('en', 'Test overlay', 70);
   await ui.run('api.setSettings({ cooldownSec: 0 })');
 
   // Real foreground window -> decision -> overlay
@@ -224,37 +242,35 @@ function connectFake(token, version = require('../extension/manifest.json').vers
     await ui.run(`api.setSettings({ badApps: ${JSON.stringify([fg.process])} })`);
     const result = await ui.run('api.sampleNow()');
     check('sample hits foreground app', result.hit, result.reason);
-    check('sample shows overlay', !!(await waitFor(shownQuote, 3000)));
+    check('sample shows overlay', !!(await waitFor(shownQuote)));
   }
 
   // Overlay
   const gone = async () => !(await shownQuote());
   await ui.run('api.setSettings({ overlayDurationSec: 3 })');
   await ui.run('api.testOverlay()');
-  check('test overlay appears', !!(await waitFor(shownQuote, 5000)));
+  check('test overlay appears', !!(await waitFor(shownQuote)));
   await sleep(1000);
   // Both windows share a process, so compare window titles rather than pids.
   const after = await getForeground();
   check('overlay does not take focus', fg?.title === after?.title, `"${fg && fg.title}" -> "${after && after.title}"`);
-  check('overlay auto-dismisses', await waitFor(gone, 10000));
+  check('overlay auto-dismisses', await waitFor(gone));
 
   if (!LINUX) { // clicking a Quickshell overlay has to be tried by hand
-    await ui.run('api.setSettings({ overlayDurationSec: 60 })'); // so only the click can close it
+    await ui.run('api.setSettings({ overlayDurationSec: 300 })'); // so only the click can close it
     await ui.run('api.testOverlay()');
-    const overlay = await attach(await waitFor(() => findPage('overlay.html'), 5000));
-    // GitHub's machines can be slow: wait until the page is ready.
+    const overlay = await attach(await waitFor(() => findPage('overlay.html')));
     const quote = () => overlay.run(`document.querySelector('#q').textContent`).catch(() => null);
-    check('overlay has a quote', !!(await waitFor(quote, 20000)));
+    check('overlay has a quote', !!(await waitFor(quote)));
     await overlay.screenshot('5-overlay.png');
     overlay.run('document.body.click()').catch(() => {}); // the page closes, so it may never answer
-    check('click dismisses overlay', await waitFor(gone, 10000));
+    check('click dismisses overlay', await waitFor(gone));
   }
 
   // Disconnect
   if (ext) ext.close();
-  await sleep(500);
-  check('disconnect detected', (await ui.run('api.extStatus()')).connected === false);
+  check('disconnect detected', await waitFor(async () => !(await ui.run('api.extStatus()')).connected));
 
   console.log(failures ? `${failures} FAILED` : 'ALL PASSED');
-  process.exit(failures ? 1 : 0);
-})().catch((e) => { console.error('ERROR', e); process.exit(1); });
+  await finish(failures ? 1 : 0);
+})().catch((e) => { console.error('ERROR', e); return finish(1); });
