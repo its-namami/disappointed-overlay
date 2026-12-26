@@ -136,6 +136,12 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   await sleep(2500);
   check('warning goes away', !(await visible('#outdated')));
 
+  // The settings window never leaves the app's own page
+  await ui.run(`setTimeout(() => (location.href = 'https://example.com/')); true`);
+  await sleep(1500);
+  check('leaving the page is blocked', (await ui.run('location.protocol')) === 'file:');
+  check('popups are blocked', await ui.run(`window.open('https://example.com/') === null`));
+
   // Every kind of text box accepts typing
   for (const box of ['[data-list=badApps] input', '[data-list=badSites] input', '[data-list=goodChannels] input', '.new-text', '.new-cats']) {
     check('typing works in ' + box, (await ui.type(box, 'abc.exe')) === 'abc.exe');

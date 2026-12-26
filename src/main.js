@@ -15,6 +15,13 @@ if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.jo
 app.setAppUserModelId('local.disappointed.overlay');
 if (!app.requestSingleInstanceLock()) app.quit();
 
+// The windows only ever show our own pages: no links, dropped files, popups or permissions.
+app.on('web-contents-created', (_e, contents) => {
+  contents.on('will-navigate', (e) => e.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.session.setPermissionRequestHandler((_c, _permission, answer) => answer(false));
+});
+
 let store, bridge, tray, settingsWin = null, overlayWin = null;
 let lastReport = null;          // only the latest report, in memory
 let lastSample = null;          // only the latest result, in memory

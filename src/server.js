@@ -36,19 +36,23 @@ function startServer({ tokenFile, onReport, extensionVersion, port = PORT }) {
     res.writeHead(404).end();
   });
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   server.on('upgrade', (req, socket, head) => {
-    const u = new URL(req.url, 'http://127.0.0.1');
-    if (!isLocal(req.socket.remoteAddress) || u.pathname !== '/ws' || u.searchParams.get('token') !== token || !isExtOrigin(req.headers.origin)) {
-      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return;
+    socket.on('error', () => {}); // the other side may hang up at any time
+    const u = URL.parse(req.url, 'http://127.0.0.1'); // null if malformed: any website can send that
+    if (!u || !isLocal(req.socket.remoteAddress) || u.pathname !== '/ws' || u.searchParams.get('token') !== token || !isExtOrigin(req.headers.origin)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+      return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, u.searchParams.get('version')));
   });
 
   wss.on('connection', (ws, version) => {
     clients.set(ws, version);
+    ws.on('error', () => {}); // broken or oversized message: ws closes the connection
     ws.on('message', (data) => {
       let msg; try { msg = JSON.parse(data); } catch { return; }
+      if (!msg) return;
       if (msg.type === 'report' && typeof msg.url === 'string') {
         onReport({ url: msg.url.slice(0, 2048), channel: text(msg.channel || 'unknown'), channelId: text(msg.channelId), handle: text(msg.handle), time: Date.now() });
         waiting.splice(0).forEach((done) => done());
