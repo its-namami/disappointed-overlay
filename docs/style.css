@@ -1,0 +1,119 @@
+/* Same look as emacs.its-namami.dev */
+@font-face { font-family: "JetBrains Mono"; src: url("jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  --bg: #1f242d;
+  --raised: #272d38;
+  --editor: #14181f;
+  --line: rgb(255 255 255 / 0.11);
+  --text: #e9edf2;
+  --soft: #b3bbc7;
+  --muted: #929cab;
+  --green: #7ddca0;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  scroll-behavior: smooth;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-width: 320px; }
+h1, h2, h3, p, ul, ol, figure, blockquote { margin: 0; padding: 0; }
+a { color: var(--green); text-underline-offset: 3px; }
+code { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); color: var(--text); font: 500 0.86em var(--mono); font-variant-ligatures: none; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+button, .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover, .button:hover { background: var(--raised); }
+.primary { border-color: var(--green); background: var(--green); color: #11201a; font-weight: 600; }
+.primary:hover { background: #97e8b5; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
+/* Top bar */
+.topbar { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; font: 600 15px var(--mono); }
+.brand img { width: 22px; }
+.topbar nav { display: flex; align-items: center; gap: 4px; }
+.link { border-color: transparent; color: var(--soft); }
+.github { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 6px; color: var(--soft); }
+.github:hover { background: var(--raised); color: var(--text); }
+.github svg { width: 20px; fill: currentColor; }
+
+/* Page */
+main { width: min(100% - 40px, 780px); margin: 0 auto; padding: 40px 0 56px; color: var(--soft); }
+h1, h2, h3 { color: var(--text); font-weight: 650; line-height: 1.25; letter-spacing: -0.015em; text-wrap: balance; }
+h1 { font-size: 30px; }
+h2 { margin-top: 56px; font-size: 22px; scroll-margin-top: 20px; }
+h3 { font-size: 17px; }
+main > p { margin-top: 12px; }
+main ul, main ol { margin-top: 12px; padding-left: 22px; }
+li + li { margin-top: 8px; }
+li::marker { color: var(--green); font-family: var(--mono); }
+strong { color: var(--text); font-weight: 600; }
+figure { margin-top: 28px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--editor); }
+figure img { display: block; width: 100%; height: auto; }
+figcaption { padding: 0 16px; background: var(--raised); color: var(--muted); font: 13px/28px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.system { margin-top: 20px; padding: 18px 20px 20px; border: 1px solid var(--line); border-radius: 8px; }
+.system.yours { border-color: var(--green); }
+.system > p { margin-top: 12px; }
+.note { color: var(--muted); font-size: 14px; }
+footer { padding: 20px 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; text-align: center; }
+
+/* The overlay, as in the app */
+.overlay {
+  position: fixed;
+  right: max(20px, 25vw - 222px);
+  bottom: 48px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  width: min(100% - 40px, 444px);
+  min-height: 114px;
+  padding: 18px 24px;
+  border-color: rgb(255 255 255 / 0.08);
+  border-radius: 14px;
+  background: rgb(20 20 24 / 0.94);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
+  color: #f2f2f2;
+  font-size: 18px;
+  line-height: 1.4;
+  text-align: left;
+  animation: in 450ms ease-out;
+}
+.overlay:hover { background: rgb(20 20 24 / 0.94); }
+.overlay small { color: rgb(255 255 255 / 0.55); font-size: 12px; }
+@keyframes in { from { opacity: 0; transform: translateY(6px); } }
+
+@media (max-width: 640px) {
+  .topbar { padding: 0 12px 0 20px; }
+  .brand { font-size: 14px; white-space: nowrap; }
+  .link { padding: 0 8px; }
+  main { padding-top: 28px; }
+  .overlay { bottom: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto; }
+  .overlay { animation: none; }
+}

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://disappointed-overlay.its-namami.dev/sitemap.xml

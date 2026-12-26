@@ -1,5 +1,7 @@
 # Disappointed Overlay
 
+[disappointed-overlay.its-namami.dev](https://disappointed-overlay.its-namami.dev)
+
 <img src="src/ui/icon.svg" width="96" alt="A disappointed face">
 
 A small app for Windows, Mac, and Linux with [niri](https://github.com/YaLTeR/niri), that checks what you're doing at random moments. If it catches you on an app, site or YouTube channel you wanted to avoid, it shows a short quote on top of your screen:
@@ -33,9 +35,7 @@ Other Linux desktops don't work. To find the ID of an app you want to add, run `
 
 The extension works in Chrome, Edge and other Chromium browsers, and in Firefox and browsers based on it, such as Zen. You can use several browsers at once: install it in each of them, and only the one in front counts.
 
-Firefox only accepts files signed by Mozilla. If it calls the file corrupt, that version isn't signed yet. Zen also takes unsigned files after you set `xpinstall.signatures.required` to `false` in `about:config`.
-
- Without it, the app can only check apps, not websites. After an update, reload the extension on your browser's extensions page. The app tells you when that's needed.
+It comes with the app, which shows you how to install it. Without it, the app can only check apps, not websites. After an update, reload the extension on your browser's extensions page. The app tells you when that's needed.
 
 ## What you can set
 
