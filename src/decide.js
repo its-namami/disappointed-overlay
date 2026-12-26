@@ -1,0 +1,61 @@
+// Pure sampling decision logic (testable without Electron).
+'use strict';
+
+const BROWSERS = ['chrome.exe', 'msedge.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe', 'chromium.exe'];
+const STALE_MS = 10 * 60 * 1000;
+
+function hostOf(url) {
+  try { return new URL(url).hostname.toLowerCase(); } catch { return ''; }
+}
+
+const hostMatches = (host, site) => {
+  site = site.toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
+  return host === site || host.endsWith('.' + site);
+};
+
+const isBrowser = (fg) => !!fg && BROWSERS.includes((fg.process || '').toLowerCase());
+
+// A list entry can be a channel link, a channel ID (UC...), an @handle or a name.
+function isChannel(entry, report) {
+  let key = entry.trim();
+  const link = key.match(/youtube\.com\/(?:(?:channel|c|user)\/)?([^/?#]+)/i);
+  if (link) { try { key = decodeURIComponent(link[1]); } catch { key = link[1]; } }
+  if (/^UC[\w-]{22}$/.test(key)) return key === report.channelId; // IDs are case-sensitive
+  const same = (a, b) => !!b && a.toLowerCase() === b.trim().toLowerCase();
+  return key.startsWith('@') ? same(key, report.handle) : same(key, report.channel);
+}
+
+// YouTube is judged by channel only, never by the bad sites list.
+function decideYouTube(report, s) {
+  const known = report.channelId || (report.channel && report.channel !== 'unknown');
+  if (!known) return { hit: s.unknownChannelBlock, reason: 'youtubeNoChannel', detail: '' };
+  const detail = [report.channel, report.handle, report.channelId].filter(Boolean).join(' · ');
+  const good = s.goodChannels.some((entry) => isChannel(entry, report));
+  return { hit: !good, reason: good ? 'goodChannel' : 'otherChannel', detail };
+}
+
+/**
+ * @param fg      {process, title} | null
+ * @param report  {url, channel, channelId, handle, time} | null   (last extension report)
+ * @param s       settings
+ * @returns {hit, reason, detail}   reason is a key in ui/strings.js
+ */
+function decide(fg, report, s, now = Date.now()) {
+  if (!fg) return { hit: false, reason: 'noWindow', detail: '' };
+  const proc = (fg.process || '').toLowerCase();
+  if (s.badApps.some((a) => a.toLowerCase() === proc)) return { hit: true, reason: 'badApp', detail: proc };
+  if (!isBrowser(fg)) return { hit: false, reason: 'otherApp', detail: proc };
+  if (!report || now - report.time > STALE_MS) return { hit: false, reason: 'noBrowserData', detail: proc };
+
+  const host = hostOf(report.url);
+  if (hostMatches(host, 'youtube.com')) return decideYouTube(report, s);
+  const bad = s.badSites.some((site) => hostMatches(host, site));
+  return { hit: bad, reason: bad ? 'badSite' : 'otherSite', detail: host };
+}
+
+function nextDelayMs(minMin, maxMin, rng = Math.random) {
+  const lo = Math.max(0.1, Math.min(minMin, maxMin)), hi = Math.max(minMin, maxMin);
+  return Math.round((lo + rng() * (hi - lo)) * 60000);
+}
+
+module.exports = { decide, isBrowser, isChannel, nextDelayMs };

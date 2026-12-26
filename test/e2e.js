@@ -1,0 +1,221 @@
+// End-to-end check with a fake extension. Start the app first, with a throwaway profile:
+//   npx electron . --remote-debugging-port=9333 --user-data-dir=<empty temp folder>
+// Set DISAPPOINTED_PORT=47825 for both, so installed extensions do not connect.
+// Then run: node test/e2e.js <folder for screenshots>
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const WebSocket = require('ws');
+const { getForeground } = require('../src/foreground');
+
+const BRIDGE = '127.0.0.1:' + (process.env.DISAPPOINTED_PORT || 47823);
+const EXTENSION = { Origin: 'chrome-extension://e2e-test' };
+// Real browsers send no Origin on this request, only Sec-Fetch-* headers.
+const TOKEN_HEADERS = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'cors' };
+const outDir = process.argv[2] || '.';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failures = 0;
+
+function check(name, ok, detail = '') {
+  if (!ok) failures++;
+  console.log(ok ? 'PASS' : 'FAIL', name, detail);
+}
+
+async function waitFor(fn, timeoutMs) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const value = await fn();
+    if (value) return value;
+    await sleep(200);
+  }
+  return null;
+}
+
+async function findPage(file) {
+  try {
+    const pages = await (await fetch('http://127.0.0.1:9333/json')).json();
+    return pages.find((p) => p.url.includes(file)) || null;
+  } catch { return null; }
+}
+
+async function attach(page) {
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
+  let id = 0;
+  const call = (method, params = {}) => new Promise((resolve, reject) => {
+    const myId = ++id;
+    const timeout = setTimeout(() => reject(new Error(method + ' timed out')), 5000);
+    const onMessage = (data) => {
+      const msg = JSON.parse(data);
+      if (msg.id !== myId) return;
+      clearTimeout(timeout);
+      ws.off('message', onMessage);
+      if (msg.error) reject(new Error(msg.error.message)); else resolve(msg.result);
+    };
+    ws.on('message', onMessage);
+    ws.send(JSON.stringify({ id: myId, method, params }));
+  });
+  return {
+    async run(expression) {
+      const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
+      return r.result.value;
+    },
+    // Key events go through the page's own key handlers, like real typing.
+    async type(selector, text) {
+      await this.run(`document.querySelector('${selector}').focus()`);
+      for (const key of text) {
+        await call('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key });
+        await call('Input.dispatchKeyEvent', { type: 'keyUp', key });
+      }
+      return this.run(`document.querySelector('${selector}').value`);
+    },
+    async screenshotFull(name) {
+      const { cssContentSize: size } = await call('Page.getLayoutMetrics');
+      const r = await call('Page.captureScreenshot', { captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 } });
+      fs.writeFileSync(path.join(outDir, name), Buffer.from(r.data, 'base64'));
+    },
+    async screenshot(name) {
+      const r = await call('Page.captureScreenshot');
+      fs.writeFileSync(path.join(outDir, name), Buffer.from(r.data, 'base64'));
+    }
+  };
+}
+
+function connectFake(token, version = require('../extension/manifest.json').version) {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(`ws://${BRIDGE}/ws?token=${token}&version=${version}`, { headers: EXTENSION });
+    ws.on('open', () => resolve(ws));
+    ws.on('error', () => resolve(null));
+  });
+}
+
+(async () => {
+  const page = await waitFor(() => findPage('settings.html'), 10000);
+  check('app starts and opens onboarding', !!page);
+  if (!page) process.exit(1);
+  const ui = await attach(page);
+  const visible = (sel) => ui.run(`!!document.querySelector('${sel}')?.offsetParent`);
+  await waitFor(() => visible('[data-step=language]'), 3000);
+
+  // Bridge access rules
+  check('token refused without extension origin', (await fetch(`http://${BRIDGE}/token`)).status === 404);
+  check('wrong token rejected', (await connectFake('wrong')) === null);
+  const token = await (await fetch(`http://${BRIDGE}/token`, { headers: TOKEN_HEADERS })).text();
+
+  // Onboarding
+  await ui.screenshot('1-language.png');
+  await ui.run(`document.querySelector('[data-step=language] [data-next]').click()`);
+  await sleep(300);
+  await ui.screenshot('2-exclusions.png');
+  await ui.run(`document.querySelector('[data-step=exclusions] [data-next]').click()`);
+  await ui.run(`document.querySelector('#ob-installed').click()`);
+  check('spinner shown', await visible('#ob-wait'));
+  const started = Date.now();
+  check('timeout message without extension', await waitFor(() => visible('#ob-fail'), 25000), `after ${Math.round((Date.now() - started) / 1000)} s`);
+  await ui.screenshot('3-timeout.png');
+
+  await ui.run(`document.querySelector('#ob-retry').click()`);
+  const ext = await connectFake(token);
+  check('fake extension connects', !!ext);
+  check('retry advances after connection', await waitFor(() => visible('[data-step=first]'), 5000));
+  check('first sample shows overlay', !!(await waitFor(() => findPage('overlay.html'), 5000)));
+  await sleep(500);
+  console.log('INFO first sample:', await ui.run(`document.querySelector('#ob-result').textContent`));
+  await ui.run(`document.querySelector('#ob-finish').click()`);
+  await sleep(500);
+  check('settings show Connected', (await ui.run(`document.querySelector('#ext-status').textContent`)) === 'Extension: Connected');
+  await ui.screenshot('4-settings.png');
+
+  // A browser that still runs old extension code is pointed out
+  const old = await connectFake(token, '0.1.0');
+  await sleep(2500);
+  check('outdated extension is reported', await visible('#outdated'));
+  await ui.screenshot('4-outdated.png');
+  old.close();
+  await sleep(2500);
+  check('warning goes away', !(await visible('#outdated')));
+
+  // Every kind of text box accepts typing
+  for (const box of ['[data-list=badApps] input', '[data-list=badSites] input', '[data-list=goodChannels] input', '.new-text', '.new-cats']) {
+    check('typing works in ' + box, (await ui.type(box, 'abc.exe')) === 'abc.exe');
+  }
+  await ui.run(`document.querySelectorAll('[data-list=badApps] input')[1].value = 'two.exe'`);
+  await ui.run(`document.querySelector('[data-list=badApps] .add button').click()`);
+  await sleep(300);
+  check('several entries added at once', await ui.run(`api.getSettings().then((s) => s.badApps.includes('abc.exe') && s.badApps.includes('two.exe'))`));
+
+  // YouTube has its own section and is refused in the bad sites list
+  await ui.run(`document.querySelectorAll('[data-list=badSites] input').forEach((i) => (i.value = ''))`);
+  await ui.type('[data-list=badSites] input', 'www.youtube.com');
+  await ui.run(`document.querySelector('[data-list=badSites] .add button').click()`);
+  await sleep(300);
+  check('youtube refused in bad sites', (await visible('[data-list=badSites] .warning')) && !(await ui.run(`api.getSettings().then((s) => s.badSites.join())`)).includes('youtube'));
+  await ui.screenshotFull('5-youtube.png');
+
+  // One language choice sets the interface and the quotes
+  const choose = async (code) => {
+    await ui.run(`(() => { const s = document.querySelector('#language'); s.value = '${code}'; s.dispatchEvent(new Event('change')); })()`);
+    await sleep(500);
+    return ui.run(`({ label: document.querySelector('[data-t=testOverlay]').textContent, rows: document.querySelectorAll('#quotes tbody tr').length })`);
+  };
+  for (const [code, label, rows] of [['de', 'Overlay testen', 70], ['ja', '表示テスト', 70], ['custom', 'Test overlay', 0]]) {
+    const r = await choose(code);
+    check('language ' + code, r.label === label && r.rows === rows, r.rows + ' quotes');
+    await ui.screenshotFull(`6-${code}.png`);
+  }
+  await ui.type('.new-text', 'My own quote');
+  await ui.run(`document.querySelector('#add-quotes').click()`);
+  await sleep(300);
+  check('custom quote added', (await ui.run(`document.querySelectorAll('#quotes tbody tr').length`)) === 1);
+  await ui.run('api.testOverlay()');
+  const customPage = await waitFor(() => findPage('overlay.html'), 3000);
+  check('custom overlay uses own quote', !!customPage && new URL(customPage.url).searchParams.get('q') === 'My own quote');
+  await choose('en');
+  await ui.run('api.setSettings({ cooldownSec: 0 })');
+
+  // Real foreground window -> decision -> overlay
+  const fg = getForeground();
+  console.log('INFO foreground:', fg && fg.process);
+  if (fg && fg.process) {
+    await ui.run(`api.setSettings({ badApps: ${JSON.stringify([fg.process])} })`);
+    const result = await ui.run('api.sampleNow()');
+    check('sample hits foreground app', result.hit, result.reason);
+    check('sample shows overlay', !!(await waitFor(() => findPage('overlay.html'), 3000)));
+  }
+
+  // Overlay
+  await ui.run('api.setSettings({ overlayDurationSec: 3 })');
+  await ui.run('api.testOverlay()');
+  await sleep(1000);
+  let overlayPage = await findPage('overlay.html');
+  check('test overlay appears', !!overlayPage);
+  if (overlayPage) {
+    const overlay = await attach(overlayPage);
+    check('overlay has a quote', !!(await overlay.run(`document.querySelector('#q').textContent`)));
+    await overlay.screenshot('5-overlay.png');
+  }
+  // Both windows share a process, so compare window titles rather than pids.
+  const after = getForeground();
+  check('overlay does not take focus', !!fg && !!after && fg.title === after.title, `"${fg && fg.title}" -> "${after && after.title}"`);
+  await sleep(3000);
+  check('overlay auto-dismisses', !(await findPage('overlay.html')));
+
+  await ui.run('api.testOverlay()');
+  await sleep(800);
+  overlayPage = await findPage('overlay.html');
+  if (overlayPage) {
+    const overlay = await attach(overlayPage);
+    await overlay.run('setTimeout(() => document.body.click(), 50); true');
+    await sleep(500);
+  }
+  check('click dismisses overlay', !!overlayPage && !(await findPage('overlay.html')));
+
+  // Disconnect
+  if (ext) ext.close();
+  await sleep(500);
+  check('disconnect detected', (await ui.run('api.extStatus()')).connected === false);
+
+  console.log(failures ? `${failures} FAILED` : 'ALL PASSED');
+  process.exit(failures ? 1 : 0);
+})().catch((e) => { console.error('ERROR', e); process.exit(1); });

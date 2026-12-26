@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Disappointed Overlay Sensor",
+  "version": "1.0.0",
+  "description": "Reports the active tab URL and YouTube channel to the local Disappointed Overlay app (127.0.0.1 only).",
+  "permissions": ["tabs", "alarms", "scripting"],
+  "host_permissions": ["http://127.0.0.1:47823/*", "https://*.youtube.com/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Disappointed Overlay" }
+}

@@ -1,0 +1,170 @@
+'use strict';
+const path = require('path');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, globalShortcut, shell } = require('electron');
+const { createStore } = require('./store');
+const { startServer, PORT } = require('./server');
+const { getForeground } = require('./foreground');
+const { decide, isBrowser, nextDelayMs } = require('./decide');
+const { pickQuote, categoryTree } = require('./quotes');
+const { STRINGS, uiLanguage } = require('./ui/strings');
+
+const ICON = path.join(__dirname, 'ui', 'icon.ico');
+
+// "npm start" and the installed app share one settings folder and one running instance.
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'disappointed-overlay'));
+app.setAppUserModelId('local.disappointed.overlay');
+if (!app.requestSingleInstanceLock()) app.quit();
+
+let store, bridge, tray, settingsWin = null, overlayWin = null;
+let lastReport = null;          // only the latest report, in memory
+let lastSample = null;          // only the latest result, in memory
+let pausedUntil = 0, lastOverlayAt = 0, timer = null, nextAt = 0;
+
+const extensionDir = () => (app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(__dirname, '..', 'extension'));
+
+const t = (key) => STRINGS[uiLanguage(store.get().language)][key];
+
+// ---------- sampling ----------
+function scheduleNext() {
+  clearTimeout(timer);
+  const s = store.get();
+  const delay = nextDelayMs(s.minMinutes, s.maxMinutes);
+  nextAt = Date.now() + delay;
+  timer = setTimeout(() => { sample(); scheduleNext(); }, delay);
+}
+
+async function sample({ force = false } = {}) {
+  const s = store.get();
+  if (!force && Date.now() < pausedUntil) return { hit: false, reason: 'paused', detail: '' };
+  if (!force && Date.now() - lastOverlayAt < s.cooldownSec * 1000) return { hit: false, reason: 'cooldown', detail: '' };
+  const fg = getForeground();
+  if (isBrowser(fg)) await bridge.requestReport(); // judge the tab that is open right now
+  const result = decide(fg, lastReport, s);
+  lastSample = { ...result, time: Date.now() };
+  console.log('[sample]', fg && fg.process, '->', STRINGS.en[result.reason], result.detail);
+  if (result.hit) showOverlay();
+  return result;
+}
+
+// ---------- overlay ----------
+function overlayPosition(w, h) {
+  const s = store.get();
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor);
+  const wa = display.workArea;
+  if (s.placement === 'center') return { x: wa.x + (wa.width - w) / 2, y: wa.y + (wa.height - h) / 2 };
+  if (s.placement === 'cursor') {
+    const onScreen = screen.getAllDisplays().some((d) => {
+      const b = d.bounds; return cursor.x >= b.x && cursor.x < b.x + b.width && cursor.y >= b.y && cursor.y < b.y + b.height;
+    });
+    if (onScreen) {
+      const x = Math.min(Math.max(cursor.x - w / 2, wa.x), wa.x + wa.width - w);
+      const y = Math.min(Math.max(cursor.y + 20, wa.y), wa.y + wa.height - h);
+      return { x, y };
+    }
+  }
+  // default: bottom-center of the right half
+  return { x: wa.x + wa.width * 0.75 - w / 2, y: wa.y + wa.height - h - 48 };
+}
+
+function showOverlay() {
+  const s = store.get();
+  hideOverlay();
+  lastOverlayAt = Date.now();
+  const quote = pickQuote(s.quotes, s.language, s.exclusions);
+  const w = 460, h = 130;
+  const { x, y } = overlayPosition(w, h);
+  overlayWin = new BrowserWindow({
+    x: Math.round(x), y: Math.round(y), width: w, height: h,
+    frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, focusable: false,
+    resizable: false, movable: false, show: false, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') }
+  });
+  overlayWin.setAlwaysOnTop(true, 'screen-saver');
+  overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWin.loadFile(path.join(__dirname, 'ui', 'overlay.html'), { query: { q: quote, lang: uiLanguage(s.language), hint: t('dismiss') } });
+  overlayWin.once('ready-to-show', () => overlayWin && overlayWin.showInactive());
+  const win = overlayWin;
+  setTimeout(() => { if (overlayWin === win) hideOverlay(); }, s.overlayDurationSec * 1000);
+  // Overlay is non-focusable, so Esc is caught globally while it is visible.
+  globalShortcut.register('Escape', hideOverlay);
+}
+
+function hideOverlay() {
+  globalShortcut.unregister('Escape');
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
+  overlayWin = null;
+}
+
+// ---------- windows / tray ----------
+function openSettings() {
+  if (settingsWin) { settingsWin.show(); settingsWin.focus(); return; }
+  settingsWin = new BrowserWindow({
+    width: 880, height: 760, title: 'Disappointed Overlay', icon: ICON, autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') }
+  });
+  settingsWin.loadFile(path.join(__dirname, 'ui', 'settings.html'));
+  settingsWin.on('closed', () => { settingsWin = null; });
+}
+
+function updateTray() {
+  const paused = Date.now() < pausedUntil;
+  tray.setToolTip(paused ? `Disappointed Overlay (${t('trayPaused')})` : 'Disappointed Overlay');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: t('openSettings'), click: openSettings },
+    paused
+      ? { label: t('trayResume'), click: () => { pausedUntil = 0; updateTray(); } }
+      : { label: t('trayPause'), click: () => { pausedUntil = Date.now() + 30 * 60000; updateTray(); setTimeout(updateTray, 30 * 60000 + 500); } },
+    { type: 'separator' },
+    { label: t('trayQuit'), click: () => app.quit() }
+  ]));
+}
+
+// Only the built app starts on login: with "npm start" Windows would launch a bare electron.exe.
+function applyStartOnLogin() {
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: store.get().startOnLogin });
+}
+
+// ---------- IPC ----------
+function registerIpc() {
+  ipcMain.handle('settings:get', () => store.get());
+  ipcMain.handle('settings:set', (_e, patch) => {
+    const s = store.set(patch);
+    if ('startOnLogin' in patch) applyStartOnLogin();
+    if ('minMinutes' in patch || 'maxMinutes' in patch) scheduleNext();
+    if ('language' in patch) updateTray();
+    return s;
+  });
+  ipcMain.handle('categories:tree', () => {
+    const { quotes, language } = store.get();
+    return categoryTree(quotes.filter((q) => q.language === language));
+  });
+  ipcMain.handle('ext:status', () => ({ connected: bridge.isConnected(), outdated: bridge.isOutdated() }));
+  ipcMain.handle('ext:openFolder', () => shell.openPath(extensionDir()));
+  ipcMain.handle('ext:path', () => extensionDir());
+  ipcMain.handle('overlay:test', () => { showOverlay(); });
+  ipcMain.handle('sample:now', () => sample({ force: true }));
+  ipcMain.handle('sample:info', () => ({ pausedUntil, lastSample }));
+  ipcMain.handle('onboarding:done', () => { store.set({ onboarded: true }); scheduleNext(); });
+  ipcMain.on('overlay:dismiss', hideOverlay);
+}
+
+app.whenReady().then(() => {
+  store = createStore(app.getPath('userData'));
+  bridge = startServer({
+    port: Number(process.env.DISAPPOINTED_PORT) || PORT, // tests use their own port
+    tokenFile: path.join(app.getPath('userData'), 'token.txt'),
+    onReport: (r) => { lastReport = r; },
+    extensionVersion: require(path.join(extensionDir(), 'manifest.json')).version
+  });
+  registerIpc();
+  applyStartOnLogin();
+  tray = new Tray(ICON);
+  tray.on('click', openSettings);
+  updateTray();
+  if (!store.get().onboarded) openSettings(); else scheduleNext();
+});
+
+app.on('second-instance', openSettings);
+app.on('window-all-closed', (e) => { /* stay in tray */ });
+app.on('will-quit', () => globalShortcut.unregisterAll());

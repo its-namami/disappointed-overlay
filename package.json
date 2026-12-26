@@ -1,0 +1,40 @@
+{
+  "name": "disappointed-overlay",
+  "version": "1.0.0",
+  "description": "Disappointed Overlay",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/logic.test.js test/server.test.js",
+    "icon": "electron scripts/make-icon.js",
+    "dist": "electron-builder --win"
+  },
+  "dependencies": {
+    "koffi": "^2.9.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "local.disappointed.overlay",
+    "productName": "Disappointed Overlay",
+    "win": {
+      "target": "nsis",
+      "icon": "src/ui/icon.ico"
+    },
+    "extraResources": [
+      {
+        "from": "extension",
+        "to": "extension"
+      }
+    ],
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/node_modules/koffi/{src,vendor,doc}/**",
+      "!**/node_modules/koffi/build/koffi/!(win32_x64)/**"
+    ]
+  }
+}
