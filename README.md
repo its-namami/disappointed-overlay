@@ -4,7 +4,9 @@
 
 A small Windows app that checks what you're doing at random moments. If it catches you on an app, site or YouTube channel you wanted to avoid, it shows a short quote on top of your screen:
 
-> Your mother would be disappointed.
+> You said "just five minutes" an hour ago.
+
+![A quote at the bottom of the screen while a video is playing](docs/overlay.png)
 
 It never blocks anything. The quote disappears when you click it, press Esc or wait a few seconds.
 
@@ -25,6 +27,10 @@ The extension works in Chrome, Edge and other Chromium browsers. Without it, the
 
 To pause for 30 minutes or quit, right-click the tray icon.
 
+![The settings: bad apps, bad sites, YouTube channels and timing](docs/settings.png)
+
+![The quotes and their categories](docs/quotes.png)
+
 ## Privacy
 
 Everything stays on your computer. There are no accounts, no tracking and no history. The extension only talks to the app on your own machine, and the app only remembers the last page it was told about until you close it.
@@ -36,14 +42,15 @@ You need Windows and Node.js.
 ```
 npm install
 npm start        # run the app
-npm test         # logic tests
+npm test         # quick logic tests
+npm run test:app # test the whole app, takes about a minute
 npm run dist     # build the setup file into dist/
 npm run icon     # rebuild icon.ico after changing icon.svg
 ```
 
-`test/e2e.js` tests the running app. The instructions are at the top of the file.
-
 If `npm run dist` fails with "Cannot create symbolic link", turn on Developer Mode in Windows and try again.
+
+To publish a new version, see [UPDATING.md](UPDATING.md).
 
 ## License
 
