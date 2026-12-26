@@ -1,0 +1,50 @@
+# The release button: Actions > Release > Run workflow.
+# Raises the version, tests, builds the setup file and publishes it.
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      type:
+        description: "patch = fixes and updates, minor = new features, major = breaks existing setups"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      dry_run:
+        description: "Only try it out, publish nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      TYPE: ${{ inputs.type }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci
+      - name: Raise the version
+        run: echo "VERSION=$(npm version "$TYPE" --no-git-tag-version)" >> "$GITHUB_ENV"
+      - run: npm test
+      - run: npm run dist
+      - run: npm run test:app
+      - name: Publish
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): $VERSION"
+          git push
+          gh release create "$VERSION" dist/*Setup*.exe --target "$(git rev-parse HEAD)" --title "Disappointed Overlay ${VERSION#v}" --generate-notes

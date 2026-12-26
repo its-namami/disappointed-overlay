@@ -6,6 +6,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/logic.test.js test/server.test.js",
+    "test:app": "node test/e2e.js",
     "icon": "electron scripts/make-icon.js",
     "dist": "electron-builder --win"
   },

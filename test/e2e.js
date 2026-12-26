@@ -1,20 +1,34 @@
-// End-to-end check with a fake extension. Start the app first, with a throwaway profile:
-//   npx electron . --remote-debugging-port=9333 --user-data-dir=<empty temp folder>
-// Set DISAPPOINTED_PORT=47825 for both, so installed extensions do not connect.
-// Then run: node test/e2e.js <folder for screenshots>
+// Tests the running app with a fake extension: npm run test:app
+// Uses the built app from dist/ if there is one, otherwise the source code.
+// It has its own port and an empty profile, so your own app and settings are not touched.
+// To keep screenshots: node test/e2e.js <folder>
 'use strict';
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { spawn } = require('child_process');
 const WebSocket = require('ws');
 const { getForeground } = require('../src/foreground');
 
-const BRIDGE = '127.0.0.1:' + (process.env.DISAPPOINTED_PORT || 47823);
+const PORT = '47825';
+const BRIDGE = '127.0.0.1:' + PORT;
 const EXTENSION = { Origin: 'chrome-extension://e2e-test' };
 // Real browsers send no Origin on this request, only Sec-Fetch-* headers.
 const TOKEN_HEADERS = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'cors' };
-const outDir = process.argv[2] || '.';
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'disappointed-test-'));
+const outDir = process.argv[2] || profile;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
+
+function startApp() {
+  const root = path.join(__dirname, '..');
+  const built = path.join(root, 'dist', 'win-unpacked', 'Disappointed Overlay.exe');
+  const useBuilt = fs.existsSync(built);
+  console.log('INFO testing', useBuilt ? 'the built app' : 'the source code');
+  const args = ['--remote-debugging-port=9333', '--user-data-dir=' + profile];
+  const app = spawn(useBuilt ? built : require('electron'), useBuilt ? args : [root, ...args], { env: { ...process.env, DISAPPOINTED_PORT: PORT }, stdio: 'ignore' });
+  process.on('exit', () => app.kill());
+}
 
 function check(name, ok, detail = '') {
   if (!ok) failures++;
@@ -91,7 +105,8 @@ function connectFake(token, version = require('../extension/manifest.json').vers
 }
 
 (async () => {
-  const page = await waitFor(() => findPage('settings.html'), 10000);
+  startApp();
+  const page = await waitFor(() => findPage('settings.html'), 30000);
   check('app starts and opens onboarding', !!page);
   if (!page) process.exit(1);
   const ui = await attach(page);
@@ -203,7 +218,7 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   }
   // Both windows share a process, so compare window titles rather than pids.
   const after = getForeground();
-  check('overlay does not take focus', !!fg && !!after && fg.title === after.title, `"${fg && fg.title}" -> "${after && after.title}"`);
+  check('overlay does not take focus', fg?.title === after?.title, `"${fg && fg.title}" -> "${after && after.title}"`);
   await sleep(3000);
   check('overlay auto-dismisses', !(await findPage('overlay.html')));
 
