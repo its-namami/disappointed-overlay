@@ -19,6 +19,8 @@ const ICON = path.join(__dirname, 'ui', LINUX || MAC ? 'icon.png' : 'icon.ico');
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'disappointed-overlay'));
 if (LINUX) app.commandLine.appendSwitch('disable-accelerated-video-decode'); // unused here, and some GPU drivers print an error
 if (MAC) app.setActivationPolicy('accessory'); // lives in the menu bar, not in the Dock
+// Quotes load in a hidden window. Without this, a busy Mac gives that window so little time that they never show up.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.setAppUserModelId('local.disappointed.overlay');
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -107,9 +109,12 @@ function showOverlay() {
   overlayWin.setAlwaysOnTop(true, 'screen-saver');
   overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   overlayWin.loadFile(path.join(__dirname, 'ui', 'overlay.html'), { query: { q: quote, lang: uiLanguage(s.language), hint: t('dismiss') } });
-  overlayWin.once('ready-to-show', () => overlayWin && overlayWin.showInactive());
   const win = overlayWin;
-  setTimeout(() => { if (overlayWin === win) hideOverlay(); }, s.overlayDurationSec * 1000);
+  win.once('ready-to-show', () => {
+    if (overlayWin !== win) return; // already closed again
+    win.showInactive();
+    setTimeout(() => { if (overlayWin === win) hideOverlay(); }, s.overlayDurationSec * 1000);
+  });
   // Overlay is non-focusable, so Esc is caught globally while it is visible.
   globalShortcut.register('Escape', hideOverlay);
 }
