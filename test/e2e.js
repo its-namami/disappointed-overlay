@@ -24,9 +24,12 @@ let failures = 0;
 
 function startApp() {
   const root = path.join(__dirname, '..');
-  const built = path.join(root, 'dist', ...(LINUX
-    ? [process.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked', 'disappointed-overlay']
-    : ['win-unpacked', 'Disappointed Overlay.exe']));
+  const arm = process.arch === 'arm64';
+  const built = path.join(root, 'dist', ...{
+    linux: [arm ? 'linux-arm64-unpacked' : 'linux-unpacked', 'disappointed-overlay'],
+    darwin: [arm ? 'mac-arm64' : 'mac', 'Disappointed Overlay.app', 'Contents', 'MacOS', 'Disappointed Overlay'],
+    win32: ['win-unpacked', 'Disappointed Overlay.exe']
+  }[process.platform]);
   const useBuilt = fs.existsSync(built);
   console.log('INFO testing', useBuilt ? 'the built app' : 'the source code');
   const args = ['--remote-debugging-port=9333', '--user-data-dir=' + profile];

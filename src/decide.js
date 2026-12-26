@@ -6,7 +6,9 @@ const BROWSERS = [
   'chrome.exe', 'msedge.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe', 'chromium.exe',
   // Linux: app IDs, the second row is Flatpak
   'helium', 'google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser', 'vivaldi-stable', 'opera',
-  'com.google.chrome', 'org.chromium.chromium', 'com.microsoft.edge', 'com.brave.browser', 'com.vivaldi.vivaldi', 'com.opera.opera'
+  'com.google.chrome', 'org.chromium.chromium', 'com.microsoft.edge', 'com.brave.browser', 'com.vivaldi.vivaldi', 'com.opera.opera',
+  // Mac: bundle IDs, Brave and Vivaldi are the same as on Flatpak
+  'net.imput.helium', 'com.microsoft.edgemac', 'com.operasoftware.opera', 'com.operasoftware.operadeveloper', 'com.operasoftware.operagx'
 ];
 const STALE_MS = 10 * 60 * 1000;
 
@@ -19,7 +21,10 @@ const hostMatches = (host, site) => {
   return host === site || host.endsWith('.' + site);
 };
 
-const isBrowser = (fg) => !!fg && BROWSERS.includes((fg.process || '').toLowerCase());
+// Macs report a name and an ID, the other systems only one of them (as process).
+const namesOf = (fg) => [fg.process, fg.id].filter(Boolean).map((name) => name.toLowerCase());
+
+const isBrowser = (fg) => !!fg && namesOf(fg).some((name) => BROWSERS.includes(name));
 
 // A list entry can be a channel link, a channel ID (UC...), an @handle or a name.
 function isChannel(entry, report) {
@@ -41,7 +46,7 @@ function decideYouTube(report, s) {
 }
 
 /**
- * @param fg      {process, title} | null
+ * @param fg      {process, id, title} | null
  * @param report  {url, channel, channelId, handle, time} | null   (last extension report)
  * @param s       settings
  * @returns {hit, reason, detail}   reason is a key in ui/strings.js
@@ -49,7 +54,7 @@ function decideYouTube(report, s) {
 function decide(fg, report, s, now = Date.now()) {
   if (!fg) return { hit: false, reason: 'noWindow', detail: '' };
   const proc = (fg.process || '').toLowerCase();
-  if (s.badApps.some((a) => a.toLowerCase() === proc)) return { hit: true, reason: 'badApp', detail: proc };
+  if (s.badApps.some((a) => namesOf(fg).includes(a.toLowerCase()))) return { hit: true, reason: 'badApp', detail: proc };
   if (!isBrowser(fg)) return { hit: false, reason: 'otherApp', detail: proc };
   if (!report || now - report.time > STALE_MS) return { hit: false, reason: 'noBrowserData', detail: proc };
 

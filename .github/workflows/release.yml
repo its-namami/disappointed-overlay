@@ -1,5 +1,5 @@
 # The release button: Actions > Release > Run workflow.
-# Raises the version, tests, builds the Linux and Windows files and publishes them.
+# Raises the version, tests, builds the Linux, Mac and Windows files and publishes them.
 name: Release
 on:
   workflow_dispatch:
@@ -20,8 +20,11 @@ permissions:
 concurrency: release
 
 jobs:
-  linux:
-    runs-on: ubuntu-latest
+  linux-and-mac:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -34,18 +37,23 @@ jobs:
           TYPE: ${{ inputs.type }}
       - run: npm test
       - run: npm run dist
+      - run: npm run test:app
+        if: runner.os == 'macOS'
       # A pretend screen, and Ubuntu blocks Chromium's sandbox by default.
       - run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a npm run test:app
+        if: runner.os == 'Linux'
       - uses: actions/upload-artifact@v7
         with:
-          name: linux
-          path: dist/*.AppImage
+          name: ${{ matrix.os }}
+          path: |
+            dist/*.AppImage
+            dist/*.dmg
           if-no-files-found: error
 
   release:
-    needs: linux
+    needs: linux-and-mac
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -67,8 +75,8 @@ jobs:
       - run: npm run test:app
       - uses: actions/download-artifact@v8
         with:
-          name: linux
           path: dist
+          merge-multiple: true
       - name: Publish
         if: ${{ !inputs.dry_run }}
         run: |
@@ -76,4 +84,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "chore(release): $VERSION"
           git push
-          gh release create "$VERSION" dist/*Setup*.exe dist/*.AppImage --target "$(git rev-parse HEAD)" --title "Disappointed Overlay ${VERSION#v}" --generate-notes
+          gh release create "$VERSION" dist/*Setup*.exe dist/*.AppImage dist/*.dmg --target "$(git rev-parse HEAD)" --title "Disappointed Overlay ${VERSION#v}" --generate-notes

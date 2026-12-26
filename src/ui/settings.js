@@ -5,7 +5,7 @@ let S = null;         // current settings
 
 const t = (key) => {
   const texts = STRINGS[uiLanguage(S.language)];
-  return (api.isLinux && texts[key + 'Linux']) || texts[key];
+  return texts[key + api.system] || texts[key];
 };
 
 async function save(patch) { S = await api.setSettings(patch); }
@@ -223,7 +223,7 @@ function startSettings() {
     $('#' + id).checked = S[id];
     $('#' + id).onchange = (e) => save({ [id]: e.target.checked });
   }
-  if (api.isLinux) $('#placement [value=cursor]').remove(); // niri doesn't say where the cursor is
+  if (api.system === 'Linux') $('#placement [value=cursor]').remove(); // niri doesn't say where the cursor is
   $('#placement').value = S.placement;
   $('#placement').onchange = (e) => save({ placement: e.target.value });
 

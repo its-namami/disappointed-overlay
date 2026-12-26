@@ -17,14 +17,14 @@ If nothing is open, there's nothing to do.
 
 1. Open [Actions > Release](https://github.com/its-namami/disappointed-overlay/actions/workflows/release.yml).
 2. Click **Run workflow**, keep **patch** and click the green button.
-3. Wait about 15 minutes. The new version for Windows and Linux then appears under [Releases](https://github.com/its-namami/disappointed-overlay/releases).
+3. Wait about 15 minutes. The new version for Windows, Mac and Linux then appears under [Releases](https://github.com/its-namami/disappointed-overlay/releases).
 
 If a test fails, nothing is published.
 
 | Choose | When | Example |
 | --- | --- | --- |
 | patch | Fixes and updates | 1.0.1 to 1.0.2 |
-| minor | Something new, such as Mac support | 1.0.1 to 1.1.0 |
+| minor | Something new, such as a new setting | 1.0.1 to 1.1.0 |
 | major | Old settings or setups stop working | 1.0.1 to 2.0.0 |
 
 ## If you change the extension
