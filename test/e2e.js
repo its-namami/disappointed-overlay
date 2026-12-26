@@ -228,32 +228,26 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   }
 
   // Overlay
+  const gone = async () => !(await shownQuote());
   await ui.run('api.setSettings({ overlayDurationSec: 3 })');
   await ui.run('api.testOverlay()');
+  check('test overlay appears', !!(await waitFor(shownQuote, 5000)));
   await sleep(1000);
-  check('test overlay appears', !!(await shownQuote()));
-  let overlayPage = await findPage('overlay.html');
-  if (overlayPage) {
-    const overlay = await attach(overlayPage);
-    check('overlay has a quote', !!(await overlay.run(`document.querySelector('#q').textContent`)));
-    await overlay.screenshot('5-overlay.png');
-  }
   // Both windows share a process, so compare window titles rather than pids.
   const after = await getForeground();
   check('overlay does not take focus', fg?.title === after?.title, `"${fg && fg.title}" -> "${after && after.title}"`);
-  await sleep(3000);
-  check('overlay auto-dismisses', !(await shownQuote()));
+  check('overlay auto-dismisses', await waitFor(gone, 10000));
 
   if (!LINUX) { // clicking a Quickshell overlay has to be tried by hand
+    await ui.run('api.setSettings({ overlayDurationSec: 60 })'); // so only the click can close it
     await ui.run('api.testOverlay()');
-    await sleep(800);
-    overlayPage = await findPage('overlay.html');
-    if (overlayPage) {
-      const overlay = await attach(overlayPage);
-      await overlay.run('setTimeout(() => document.body.click(), 50); true');
-      await sleep(500);
-    }
-    check('click dismisses overlay', !!overlayPage && !(await findPage('overlay.html')));
+    const overlay = await attach(await waitFor(() => findPage('overlay.html'), 5000));
+    // GitHub's machines can be slow: wait until the page is ready.
+    const quote = () => overlay.run(`document.querySelector('#q').textContent`).catch(() => null);
+    check('overlay has a quote', !!(await waitFor(quote, 20000)));
+    await overlay.screenshot('5-overlay.png');
+    overlay.run('document.body.click()').catch(() => {}); // the page closes, so it may never answer
+    check('click dismisses overlay', await waitFor(gone, 10000));
   }
 
   // Disconnect
