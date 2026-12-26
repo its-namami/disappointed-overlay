@@ -20,7 +20,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'disappointed-test-'));
 const outDir = process.argv[2];
 const LINUX = process.platform === 'linux';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let failures = 0;
+let failures = 0, app = null;
 
 function startApp() {
   const root = path.join(__dirname, '..');
@@ -33,8 +33,17 @@ function startApp() {
   const useBuilt = fs.existsSync(built);
   console.log('INFO testing', useBuilt ? 'the built app' : 'the source code');
   const args = ['--remote-debugging-port=9333', '--user-data-dir=' + profile];
-  const app = spawn(useBuilt ? built : require('electron'), useBuilt ? args : [root, ...args], { env: { ...process.env, DISAPPOINTED_PORT: PORT }, stdio: 'ignore' });
-  process.on('exit', () => app.kill());
+  app = spawn(useBuilt ? built : require('electron'), useBuilt ? args : [root, ...args], { env: { ...process.env, DISAPPOINTED_PORT: PORT }, stdio: 'ignore' });
+}
+
+// Waits until the app is really closed, so that the next test can start right away.
+async function finish(code) {
+  const closed = () => app.exitCode !== null || app.signalCode !== null;
+  if (app && !closed()) {
+    app.kill();
+    if (!(await waitFor(closed, 10000))) app.kill('SIGKILL');
+  }
+  process.exit(code);
 }
 
 function check(name, ok, detail = '') {
@@ -134,7 +143,7 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   startApp();
   const page = await waitFor(() => findPage('settings.html'));
   check('app starts and opens onboarding', !!page);
-  if (!page) process.exit(1);
+  if (!page) return finish(1);
   const ui = await attach(page);
   const visible = (sel) => ui.run(`!!document.querySelector('${sel}')?.offsetParent`);
   await waitFor(() => visible('[data-step=language]'));
@@ -250,5 +259,5 @@ function connectFake(token, version = require('../extension/manifest.json').vers
   check('disconnect detected', await waitFor(async () => !(await ui.run('api.extStatus()')).connected));
 
   console.log(failures ? `${failures} FAILED` : 'ALL PASSED');
-  process.exit(failures ? 1 : 0);
-})().catch((e) => { console.error('ERROR', e); process.exit(1); });
+  await finish(failures ? 1 : 0);
+})().catch((e) => { console.error('ERROR', e); return finish(1); });
