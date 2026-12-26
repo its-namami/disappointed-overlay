@@ -1,6 +1,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
+const { execFile } = require('child_process');
 const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, screen, globalShortcut, shell } = require('electron');
 const { createStore } = require('./store');
 const { startServer, PORT } = require('./server');
@@ -15,6 +16,7 @@ const ICON = path.join(__dirname, 'ui', LINUX ? 'icon.png' : 'icon.ico');
 
 // "npm start" and the installed app share one settings folder and one running instance.
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'disappointed-overlay'));
+if (LINUX) app.commandLine.appendSwitch('disable-accelerated-video-decode'); // unused here, and some GPU drivers print an error
 app.setAppUserModelId('local.disappointed.overlay');
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -145,9 +147,15 @@ function applyStartOnLogin() {
   const { startOnLogin } = store.get();
   if (!LINUX) { app.setLoginItemSettings({ openAtLogin: startOnLogin }); return; }
   const file = path.join(app.getPath('appData'), 'autostart', 'disappointed-overlay.desktop');
-  if (!startOnLogin) { fs.rmSync(file, { force: true }); return; }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Disappointed Overlay\nExec="${process.env.APPIMAGE || process.execPath}"\n`);
+  const wanted = startOnLogin ? `[Desktop Entry]\nType=Application\nName=Disappointed Overlay\nExec="${process.env.APPIMAGE || process.execPath}"\n` : '';
+  const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  if (wanted === current) return;
+  if (wanted) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, wanted);
+  } else fs.rmSync(file);
+  // systemd can keep running after you log out, so tell it to read the startup files again.
+  execFile('systemctl', ['--user', 'daemon-reload'], () => {});
 }
 
 // ---------- IPC ----------
