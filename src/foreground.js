@@ -1,4 +1,4 @@
-// Foreground window detection via Win32 FFI (koffi, prebuilt — no compiler needed).
+// Which window is in front? On Windows via Win32 FFI (koffi, prebuilt — no compiler needed), on Linux via niri.
 'use strict';
 let api = null;
 
@@ -20,8 +20,9 @@ function load() {
 
 const str = (buf, n) => Buffer.from(buf.buffer, 0, n * 2).toString('utf16le');
 
-function getForeground() {
+async function getForeground() {
   try {
+    if (process.platform === 'linux') return await require('./niri').getForeground();
     const a = load();
     const hwnd = a.GetForegroundWindow();
     if (!hwnd) return null;

@@ -8,7 +8,7 @@
     "test": "node --test test/logic.test.js test/server.test.js",
     "test:app": "node test/e2e.js",
     "icon": "electron scripts/make-icon.js",
-    "dist": "electron-builder --win --publish never"
+    "dist": "electron-builder --publish never"
   },
   "dependencies": {
     "koffi": "^3.5.1",
@@ -35,7 +35,31 @@
       "src/**/*",
       "package.json",
       "!**/node_modules/koffi/{doc,vendor}/**"
-    ]
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "src/ui/icon.png",
+      "category": "Utility",
+      "artifactName": "Disappointed-Overlay-${version}-${arch}.${ext}",
+      "files": [
+        "!**/node_modules/koffi/**",
+        "!**/node_modules/@koromix/**"
+      ]
+    },
+    "asarUnpack": [
+      "src/ui/overlay.qml"
+    ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    }
   },
   "license": "MIT",
   "overrides": {

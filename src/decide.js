@@ -1,7 +1,13 @@
 // Pure sampling decision logic (testable without Electron).
 'use strict';
 
-const BROWSERS = ['chrome.exe', 'msedge.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe', 'chromium.exe'];
+const BROWSERS = [
+  // Windows: process names
+  'chrome.exe', 'msedge.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe', 'chromium.exe',
+  // Linux: app IDs, the second row is Flatpak
+  'helium', 'google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser', 'vivaldi-stable', 'opera',
+  'com.google.chrome', 'org.chromium.chromium', 'com.microsoft.edge', 'com.brave.browser', 'com.vivaldi.vivaldi', 'com.opera.opera'
+];
 const STALE_MS = 10 * 60 * 1000;
 
 function hostOf(url) {
