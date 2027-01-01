@@ -11,7 +11,7 @@
     "dist": "electron-builder --publish never"
   },
   "dependencies": {
-    "koffi": "^3.5.1",
+    "koffi": "^3.6.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
